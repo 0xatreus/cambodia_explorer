@@ -30,9 +30,27 @@ export const api = {
   login: (body) => request('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   listTrips: () => request('/api/trips'),
+  getTrip: (id) => request(`/api/trips/${id}`),
   createTrip: (body) => request('/api/trips', { method: 'POST', body: JSON.stringify(body) }),
   updateTrip: (id, body) => request(`/api/trips/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  setTripShare: (id, enabled) => request(`/api/trips/${id}/share`, { method: 'POST', body: JSON.stringify({ enabled }) }),
+  getSharedTrip: (token) => request(`/api/shared-trips/${encodeURIComponent(token)}`),
   deleteTrip: (id) => request(`/api/trips/${id}`, { method: 'DELETE' }),
+  places: ({ province = '', category = '' } = {}) => {
+    const query = new URLSearchParams()
+    if (province && province !== 'All') query.set('province', province)
+    if (category && category !== 'All') query.set('category', category)
+    const qs = query.toString()
+    return request(`/api/places${qs ? `?${qs}` : ''}`)
+  },
+  placesSlideshow: ({ province = '', category = '' } = {}) => {
+    const query = new URLSearchParams()
+    if (province && province !== 'All') query.set('province', province)
+    if (category && category !== 'All') query.set('category', category)
+    const qs = query.toString()
+    return request(`/api/places/slideshow${qs ? `?${qs}` : ''}`)
+  },
+  placeSlideshow: id => request(`/api/places/${encodeURIComponent(id)}/slideshow`),
   communityPlaces: () => request('/api/community-places'),
   mySuggestions: () => request('/api/suggestions/mine'),
   notifications: () => request('/api/notifications'),

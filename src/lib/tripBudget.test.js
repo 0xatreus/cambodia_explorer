@@ -20,7 +20,24 @@ describe('calculateTransportCost', () => {
 
   it('averages costMin/costMax for a known intercity route', () => {
     const cost = calculateTransportCost([place('a', 'Phnom Penh', 0), place('b', 'Siem Reap', 0)])
-    expect(cost).toBeGreaterThan(0)
+    expect(cost).toBe(15)
+  })
+
+  it('uses selectedTransport index for each leg and persists across reversed city order', () => {
+    const items = [
+      place('a', 'Siem Reap', 0),
+      place('b', 'Phnom Penh', 0),
+      place('c', 'Kampot', 0),
+      place('d', 'Koh Rong', 0),
+    ]
+    expect(calculateTransportCost(items)).toBe(15 + 7.5 + 27.5)
+    const custom = { 'Siem Reap-Phnom Penh': 2, 'Phnom Penh-Kampot': 1, 'Kampot-Koh Rong': 2 }
+    expect(calculateTransportCost(items, custom)).toBe(97.5 + 11.5 + 11.5)
+    const reordered = [
+      place('b', 'Phnom Penh', 0),
+      place('a', 'Siem Reap', 0),
+    ]
+    expect(calculateTransportCost(reordered, { 'Siem Reap-Phnom Penh': 2 })).toBe(97.5)
   })
 
   it('is 0 when there is no known route between two cities', () => {

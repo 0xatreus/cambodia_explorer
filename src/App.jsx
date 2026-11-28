@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, ArrowRight, Bell, Compass, Landmark, Menu, Plus, Search, ThumbsUp, Trees, User, UtensilsCrossed, WifiOff } from 'lucide-react'
+import { Activity, ArrowRight, Bell, Compass, Landmark, Menu, Plus, Search, Sparkles, ThumbsUp, Trees, User, UtensilsCrossed, WifiOff } from 'lucide-react'
 import AccountPanel from './components/AccountPanel'
 import MapView from './components/MapView'
 import SlideOver from './components/SlideOver'
@@ -7,6 +7,8 @@ import ItineraryBar from './components/ItineraryBar'
 import SwipeBrowser from './components/SwipeBrowser'
 import DestinationFilters from './components/DestinationFilters'
 import SuggestionsDialog from './components/SuggestionsDialog'
+import FlowStepper from './components/FlowStepper'
+import PlanMyTripModal from './components/PlanMyTripModal'
 import { CATEGORY_COLORS, PLACES, STARTER_ROUTES } from './data/places'
 import { formatMoney } from './data/money'
 import { api } from './lib/api'
@@ -15,7 +17,17 @@ import { suggestionToPlace } from './lib/communityPlaces'
 
 const GeneratePlanModal = lazy(() => import('./components/GeneratePlanModal'))
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'))
+const TripPage = lazy(() => import('./components/TripPage'))
 const CATEGORY_ICONS = { Sights: Landmark, Food: UtensilsCrossed, Nature: Trees, Activities: Activity }
+
+function parsePathname(pathname) {
+  if (pathname === '/admin') return { page: 'admin' }
+  const tripMatch = pathname.match(/^\/trip\/([^/]+)$/)
+  if (tripMatch) return { page: 'trip', tripId: tripMatch[1] }
+  const shareMatch = pathname.match(/^\/shared\/([^/]+)$/)
+  if (shareMatch) return { page: 'shared', shareToken: shareMatch[1] }
+  return { page: 'home' }
+}
 
 export default function App() {
   const [activeCity, setActiveCity] = useState('Siem Reap')
@@ -26,6 +38,14 @@ export default function App() {
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
   const [focusedPlace, setFocusedPlace] = useState(null)
   const [itinerary, setItinerary] = useState([])
+  const [selectedTransport, setSelectedTransport] = useState({})
+  const [checkedPrepIds, setCheckedPrepIds] = useState(new Set())
+  const [checkedPlaceIds, setCheckedPlaceIds] = useState(new Set())
+  const [placeReasons, setPlaceReasons] = useState({})
+  const [tripName, setTripName] = useState('My Cambodia trip')
+  const [isSavingTrip, setIsSavingTrip] = useState(false)
+  const [isPlanWizardOpen, setIsPlanWizardOpen] = useState(false)
+  const [wizardPrefs, setWizardPrefs] = useState(null)
   const [days, setDays] = useState(5)
   const [tier, setTier] = useState('value')
   const [isPlanOpen, setIsPlanOpen] = useState(false)
@@ -45,10 +65,23 @@ export default function App() {
   const [isSuggestOpen, setIsSuggestOpen] = useState(false)
   const [suggestInitialTab, setSuggestInitialTab] = useState('new')
   const [unreadCount, setUnreadCount] = useState(0)
-  const [isAdminRoute, setIsAdminRoute] = useState(() => window.location.pathname === '/admin')
+  const [routeState, setRouteState] = useState(() => parsePathname(window.location.pathname))
+  const isAdminRoute = routeState.page === 'admin'
+  const isTripRoute = routeState.page === 'trip' || routeState.page === 'shared'
+  const pendingSavePayloadRef = useRef(null)
+  const [dbPlaces, setDbPlaces] = useState(null)
   const [communityPlaces, setCommunityPlaces] = useState([])
   const pendingCommunityIds = useRef([])
-  const allPlaces = useMemo(() => [...PLACES, ...communityPlaces], [communityPlaces])
+  const catalogPlaces = useMemo(() => {
+    if (!dbPlaces || !dbPlaces.length) return PLACES
+    const localById = new Map(PLACES.map(place => [place.id, place]))
+    return dbPlaces.map(place => {
+      if (Array.isArray(place.gallery) && place.gallery.length > 0) return place
+      const local = localById.get(place.id)
+      return local?.gallery?.length ? { ...place, gallery: local.gallery } : place
+    })
+  }, [dbPlaces])
+  const allPlaces = useMemo(() => [...catalogPlaces, ...communityPlaces], [catalogPlaces, communityPlaces])
   const itineraryIds = useMemo(() => new Set(itinerary.map(place => place.id)), [itinerary])
   const categories = useMemo(() => ['All', ...new Set(allPlaces.filter(place => place.province === activeCity).map(place => place.category))], [activeCity, allPlaces])
   const allPlacesRef = useRef(allPlaces)
@@ -69,6 +102,10 @@ export default function App() {
     pendingCommunityIds.current = ids.filter(id => id.startsWith('community-') && !known.has(id))
     return ids.map(id => known.get(id)).filter(Boolean)
   }, [])
+  const refreshPlaces = useCallback(() => api.places().then(result => {
+    if (Array.isArray(result?.places) && result.places.length) setDbPlaces(result.places)
+  }).catch(() => {}), [])
+  useEffect(() => { refreshPlaces() }, [refreshPlaces])
   const refreshCommunity = useCallback(() => api.communityPlaces().then(result => setCommunityPlaces(result.places.map(suggestionToPlace))).catch(() => {}), [])
   useEffect(() => { refreshCommunity() }, [refreshCommunity, user])
   const refreshNotifications = useCallback(() => {
@@ -110,16 +147,22 @@ export default function App() {
       } catch { window.history.replaceState({}, '', window.location.pathname) }
     } else if (saved) {
       try {
-        const trip = parseTrip(JSON.parse(saved))
+        const raw = JSON.parse(saved)
+        const trip = parseTrip(raw)
         setItinerary(restorePlaces(trip.placeIds))
         setDays(trip.days)
         setTier(trip.tier)
         setCurrency(trip.currency)
         setPartySize(trip.partySize)
+        if (raw.selectedTransport && typeof raw.selectedTransport === 'object') setSelectedTransport(raw.selectedTransport)
+        if (Array.isArray(raw.checkedPrepIds)) setCheckedPrepIds(new Set(raw.checkedPrepIds))
+        if (Array.isArray(raw.checkedPlaceIds)) setCheckedPlaceIds(new Set(raw.checkedPlaceIds))
+        if (raw.placeReasons && typeof raw.placeReasons === 'object') setPlaceReasons(raw.placeReasons)
+        if (typeof raw.name === 'string' && raw.name.trim()) setTripName(raw.name.trim())
       } catch { window.localStorage.removeItem('ce-guest-trip') }
     }
     const updateOnline = () => setIsOnline(navigator.onLine)
-    const updateRoute = () => setIsAdminRoute(window.location.pathname === '/admin')
+    const updateRoute = () => setRouteState(parsePathname(window.location.pathname))
     window.addEventListener('online', updateOnline)
     window.addEventListener('offline', updateOnline)
     window.addEventListener('popstate', updateRoute)
@@ -132,13 +175,27 @@ export default function App() {
 
   const navigateTo = useCallback(pathname => {
     if (window.location.pathname !== pathname) window.history.pushState({}, '', pathname)
-    setIsAdminRoute(pathname === '/admin')
+    setRouteState(parsePathname(pathname))
     window.scrollTo({ top: 0, behavior: 'auto' })
   }, [])
 
   useEffect(() => {
-    window.localStorage.setItem('ce-guest-trip', JSON.stringify({ placeIds: itinerary.map(place => place.id), days, tier, currency, partySize }))
-  }, [itinerary, days, tier, currency, partySize])
+    window.localStorage.setItem(
+      'ce-guest-trip',
+      JSON.stringify({
+        name: tripName,
+        placeIds: itinerary.map(place => place.id),
+        days,
+        tier,
+        currency,
+        partySize,
+        selectedTransport,
+        checkedPrepIds: [...checkedPrepIds],
+        checkedPlaceIds: [...checkedPlaceIds],
+        placeReasons,
+      })
+    )
+  }, [tripName, itinerary, days, tier, currency, partySize, selectedTransport, checkedPrepIds, checkedPlaceIds, placeReasons])
 
   useEffect(() => {
     if (itinerary.length) setAnnouncement(`Budget updated for ${partySize} ${partySize === 1 ? 'traveller' : 'travellers'}, ${days} days, in ${currency}.`)
@@ -161,19 +218,134 @@ export default function App() {
     setItinerary(items => [...items, place]); setAnnouncement(`${place.name} added to your trip.`); setIsDetailsOpen(false)
   }, [itineraryIds])
   const removePlace = useCallback(id => { const removed = itinerary.find(place => place.id === id); setItinerary(items => items.filter(place => place.id !== id)); if (removed) setAnnouncement(`${removed.name} removed from your trip.`) }, [itinerary])
-  const clearItinerary = useCallback(() => { setItinerary([]); setActiveTripId(null); setAnnouncement('Your trip was cleared.') }, [])
+  const clearItinerary = useCallback(() => {
+    setItinerary([])
+    setSelectedTransport({})
+    setCheckedPrepIds(new Set())
+    setCheckedPlaceIds(new Set())
+    setPlaceReasons({})
+    setActiveTripId(null)
+    setAnnouncement('Your trip was cleared.')
+  }, [])
   const openPlan = useCallback(() => { setIsPlanOpen(true); setAnnouncement('Your day-by-day checklist is ready.') }, [])
   const closePlan = useCallback(() => setIsPlanOpen(false), [])
   const loadTrip = useCallback(trip => {
-    setItinerary(restorePlaces(trip.placeIds))
-    setDays(trip.days)
-    setTier(trip.tier)
-    setActiveTripId(trip.id)
+    setItinerary(restorePlaces(trip.placeIds || []))
+    setDays(trip.days || 5)
+    setTier(trip.tier || 'value')
+    setCurrency(trip.currency || 'USD')
+    setPartySize(trip.partySize || 1)
+    setSelectedTransport(trip.selectedTransport || {})
+    setCheckedPrepIds(new Set(trip.checkedPrepIds || []))
+    setCheckedPlaceIds(new Set(trip.checkedPlaceIds || []))
+    setPlaceReasons(trip.placeReasons || {})
+    setTripName(trip.name || 'My Cambodia trip')
+    setActiveTripId(trip.id || null)
     setAnnouncement(`${trip.name} loaded.`)
-    document.querySelector('#explore')?.scrollIntoView({ behavior: 'smooth' })
-  }, [restorePlaces])
+    navigateTo('/')
+    setTimeout(() => document.querySelector('#explore')?.scrollIntoView({ behavior: 'smooth' }), 50)
+  }, [restorePlaces, navigateTo])
+
+  const editTripInPlanner = useCallback(trip => {
+    loadTrip(trip)
+    setIsPlanOpen(true)
+  }, [loadTrip])
+
+  const openTripPage = useCallback(id => {
+    setIsPlanOpen(false)
+    setIsTripPanelOpen(false)
+    navigateTo(`/trip/${id}`)
+  }, [navigateTo])
+
+  const performSaveAndView = useCallback(async (payload, currentUser = user) => {
+    const itemsToSave = payload?.items || itinerary
+    if (!itemsToSave.length) return
+    const body = {
+      name: (payload?.name || tripName || 'My Cambodia trip').trim(),
+      days,
+      tier,
+      currency,
+      partySize,
+      placeIds: itemsToSave.map(place => place.id),
+      selectedTransport: payload?.selectedTransport || selectedTransport,
+      checkedPrepIds: payload?.checkedPrepIds || [...checkedPrepIds],
+      checkedPlaceIds: payload?.checkedPlaceIds || [...checkedPlaceIds],
+      placeReasons,
+    }
+    if (!currentUser) {
+      pendingSavePayloadRef.current = body
+      window.localStorage.setItem('ce-saved-local-trip', JSON.stringify({ id: 'local', ...body }))
+      setIsPlanOpen(false)
+      setAnnouncement('Trip saved on this device. Sign in anytime to sync across devices or share.')
+      navigateTo('/trip/local')
+      return
+    }
+    setIsSavingTrip(true)
+    try {
+      const result = activeTripId
+        ? await api.updateTrip(activeTripId, body)
+        : await api.createTrip(body)
+      setActiveTripId(result.trip.id)
+      setTripName(result.trip.name)
+      setIsPlanOpen(false)
+      setAnnouncement(`${result.trip.name} saved.`)
+      navigateTo(`/trip/${result.trip.id}`)
+    } catch (error) {
+      setAnnouncement(error.message)
+    } finally {
+      setIsSavingTrip(false)
+    }
+  }, [user, itinerary, tripName, days, tier, currency, partySize, selectedTransport, checkedPrepIds, checkedPlaceIds, placeReasons, activeTripId, navigateTo])
+
+  const handlePendingAuthSuccess = useCallback(async () => {
+    let payload = pendingSavePayloadRef.current
+    if (!payload) {
+      try {
+        const localRaw = JSON.parse(window.localStorage.getItem('ce-saved-local-trip') || 'null')
+        if (localRaw && Array.isArray(localRaw.placeIds) && localRaw.placeIds.length) {
+          payload = localRaw
+        }
+      } catch {
+        payload = null
+      }
+    }
+    if (!payload) return
+    pendingSavePayloadRef.current = null
+    window.localStorage.removeItem('ce-saved-local-trip')
+    setIsAccountOpen(false)
+    try {
+      const result = await api.createTrip(payload)
+      setActiveTripId(result.trip.id)
+      setTripName(result.trip.name)
+      setAnnouncement(`${result.trip.name} saved to your account.`)
+      navigateTo(`/trip/${result.trip.id}`)
+    } catch (error) {
+      setAnnouncement(error.message)
+    }
+  }, [navigateTo])
+
   const reorderItinerary = useCallback(items => setItinerary(items), [])
-  const applyRoute = route => { setItinerary(route.ids.map(id => PLACES.find(place => place.id === id)).filter(Boolean)); setDays(route.days); setActiveTripId(null); setAnnouncement(`${route.title} is ready to make your own.`); document.querySelector('#explore')?.scrollIntoView({ behavior: 'smooth' }) }
+  const applyRoute = route => {
+    setItinerary(route.ids.map(id => catalogPlaces.find(place => place.id === id)).filter(Boolean))
+    setDays(route.days)
+    setTripName(route.title)
+    setPlaceReasons({})
+    setActiveTripId(null)
+    setAnnouncement(`${route.title} is ready to make your own.`)
+    document.querySelector('#explore')?.scrollIntoView({ behavior: 'smooth' })
+  }
+  const handleApplyGeneratedTrip = useCallback(result => {
+    setItinerary(result.items)
+    setDays(result.preferences.days)
+    setTier(result.preferences.tier)
+    setPlaceReasons(result.placeReasons || {})
+    setWizardPrefs(result.preferences)
+    setTripName(`${result.preferences.startCity} & beyond (${result.preferences.days}d)`)
+    setActiveTripId(null)
+    setIsPlanWizardOpen(false)
+    setIsPlanOpen(true)
+    setAnnouncement('Your custom itinerary is ready to review.')
+  }, [])
   const toggleVibe = vibe => setActiveVibes(current => current.includes(vibe) ? current.filter(item => item !== vibe) : [...current, vibe])
   const shareTrip = async () => {
     const payload = encodeURIComponent(JSON.stringify({ placeIds: itinerary.map(place => place.id), days, tier, currency, partySize }))
@@ -234,11 +406,50 @@ export default function App() {
   }
 
   const isAdmin = user?.role === 'admin' || Boolean(user?.isAdmin)
+  const currentStep = isTripRoute
+    ? 'saved'
+    : isPlanOpen
+      ? 'review'
+      : itinerary.length > 0 || isTripPanelOpen || isPlanWizardOpen
+        ? 'build'
+        : 'explore'
+
+  const handleStepNavigation = useCallback(stepId => {
+    if (stepId === 'explore') {
+      setIsPlanOpen(false)
+      setIsTripPanelOpen(false)
+      setIsPlanWizardOpen(false)
+      if (routeState.page !== 'home') navigateTo('/')
+      setTimeout(() => document.querySelector('#explore')?.scrollIntoView({ behavior: 'smooth' }), 30)
+      return
+    }
+    if (stepId === 'build') {
+      setIsPlanOpen(false)
+      if (routeState.page !== 'home') navigateTo('/')
+      if (itinerary.length > 0) setIsTripPanelOpen(true)
+      else setIsPlanWizardOpen(true)
+      return
+    }
+    if (stepId === 'review') {
+      if (itinerary.length > 0) {
+        if (routeState.page !== 'home') navigateTo('/')
+        setIsPlanOpen(true)
+      } else {
+        setIsPlanWizardOpen(true)
+      }
+      return
+    }
+    if (stepId === 'saved') {
+      if (activeTripId) openTripPage(activeTripId)
+      else if (window.localStorage.getItem('ce-saved-local-trip')) openTripPage('local')
+      else setIsAccountOpen(true)
+    }
+  }, [routeState.page, navigateTo, itinerary.length, activeTripId, openTripPage])
 
   return <div className="app-shell">
     <a className="skip-link" href="#explore">Skip to explore</a>
     <header className="site-header">
-      <a className="brand" href="#top" aria-label="Cambodia Explorer home" onClick={() => { if (isAdminRoute) navigateTo('/') }}>
+      <a className="brand" href="#top" aria-label="Cambodia Explorer home" onClick={e => { if (routeState.page !== 'home') { e.preventDefault(); navigateTo('/') } }}>
         <span className="brand-mark" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 21c-4-2-7-5.5-7-10a7 7 0 0 1 14 0c0 4.5-3 8-7 10Z" />
@@ -250,9 +461,10 @@ export default function App() {
         <span>CAMBODIA<br /><b>EXPLORER</b></span>
       </a>
       <nav className={isMobileNavOpen ? 'is-open' : ''}>
-        <a href="#explore" onClick={() => { setIsMobileNavOpen(false); if (isAdminRoute) navigateTo('/') }}>Explore</a>
+        <a href="#explore" onClick={e => { setIsMobileNavOpen(false); if (routeState.page !== 'home') { e.preventDefault(); navigateTo('/') } }}>Explore</a>
+        <button type="button" onClick={() => { setIsMobileNavOpen(false); setIsPlanWizardOpen(true) }}>Plan for me</button>
         <button type="button" onClick={() => { setIsMobileNavOpen(false); setIsAccountOpen(true) }}>My trips</button>
-        <button type="button" onClick={() => { setIsMobileNavOpen(false); if (isAdminRoute) navigateTo('/'); setCommunityOnly(true); document.querySelector('#explore')?.scrollIntoView({ behavior: 'smooth' }) }}>Community picks</button>
+        <button type="button" onClick={() => { setIsMobileNavOpen(false); if (routeState.page !== 'home') navigateTo('/'); setCommunityOnly(true); document.querySelector('#explore')?.scrollIntoView({ behavior: 'smooth' }) }}>Community picks</button>
         {isAdmin && (
           <button type="button" onClick={() => { setIsMobileNavOpen(false); navigateTo('/admin') }}>Admin</button>
         )}
@@ -281,6 +493,9 @@ export default function App() {
         </button>
       </div>
     </header>
+    {!isAdminRoute && (
+      <FlowStepper currentStep={currentStep} onNavigateStep={handleStepNavigation} />
+    )}
     {!isOnline && <div className="offline-banner" role="status"><WifiOff size={15} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> Offline mode: your trip is still available on this device.</div>}
     <main id="top">
       {isAdminRoute ? (
@@ -292,6 +507,22 @@ export default function App() {
             onPlacesChanged={refreshCommunity}
           />
         </Suspense>
+      ) : isTripRoute ? (
+        <Suspense fallback={<p className="plan-loading" role="status">Loading your saved trip…</p>}>
+          <TripPage
+            tripId={routeState.tripId}
+            sharedToken={routeState.shareToken}
+            resolvePlaces={restorePlaces}
+            onEditTrip={editTripInPlanner}
+            onDeletedTrip={() => {
+              clearItinerary()
+              navigateTo('/')
+            }}
+            onBackToExplore={() => navigateTo('/')}
+            onOpenAccount={() => setIsAccountOpen(true)}
+            onNotify={setAnnouncement}
+          />
+        </Suspense>
       ) : (
         <>
           <section className="hero">
@@ -300,14 +531,17 @@ export default function App() {
               <h1>Make your <em>Cambodia</em> trip feel like yours.</h1>
               <p className="hero-text">Pick the moments that call to you. We’ll turn them into a simple, doable trip — with a budget you can trust.</p>
               <div className="hero-actions">
-                <button type="button" onClick={() => document.querySelector('#routes')?.scrollIntoView({ behavior: 'smooth' })}>
+                <button type="button" onClick={() => setIsPlanWizardOpen(true)}>
+                  <Sparkles size={17} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> Plan my trip for me
+                </button>
+                <button type="button" className="hero-secondary-btn" onClick={() => document.querySelector('#routes')?.scrollIntoView({ behavior: 'smooth' })}>
                   Start with a route <ArrowRight size={17} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
                 </button>
                 <a href="#explore">Explore the map</a>
               </div>
               <div className="hero-proof">
                 <span><b>1 min</b> to a first draft</span>
-                <span><b>{PLACES.length}</b> handpicked places</span>
+                <span><b>{catalogPlaces.length}</b> handpicked places</span>
                 <span><b>$</b> clear costs</span>
               </div>
             </div>
@@ -324,7 +558,10 @@ export default function App() {
             <div className="section-intro">
               <h2>Pick a starting point.</h2>
               <div className="section-intro__aside">
-                <p>Steal one of these, then swap anything out.</p>
+                <p>Steal one of these, then swap anything out — or answer 5 quick questions.</p>
+                <button type="button" className="suggest-secondary" onClick={() => setIsPlanWizardOpen(true)}>
+                  <Sparkles size={15} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> Plan my trip for me
+                </button>
                 {isStarterRoutesVisible && (
                   <button type="button" className="routes-trip-trigger" onClick={() => setIsTripPanelOpen(true)} aria-expanded={isTripPanelOpen}>
                     <span>{itinerary.length}</span>Your trip
@@ -468,6 +705,17 @@ export default function App() {
               <p>Turn your saved list into a simple day-by-day checklist.</p>
             </div>
           </section>
+          <footer className="photo-data-credits" aria-label="Photo and data sources">
+            <p>
+              <b>Photo &amp; data sources:</b> Place photographs from{' '}
+              <a href="https://commons.wikimedia.org/" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>{' '}
+              under reusable licenses (CC0, Public Domain, CC BY, CC BY-SA) with individual creator attribution on each slide and place card. Place metadata curated from{' '}
+              <a href="https://www.wikidata.org/" target="_blank" rel="noopener noreferrer">Wikidata</a>,{' '}
+              <a href="https://en.wikipedia.org/" target="_blank" rel="noopener noreferrer">Wikipedia</a>,{' '}
+              <a href="https://en.wikivoyage.org/" target="_blank" rel="noopener noreferrer">Wikivoyage</a> (CC BY-SA), and{' '}
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">&copy; OpenStreetMap contributors</a> (ODbL).
+            </p>
+          </footer>
         </>
       )}
     </main>
@@ -480,9 +728,10 @@ export default function App() {
       lowData={lowData}
       currency={currency}
     />
-    {!isAdminRoute && (
+    {!isAdminRoute && !isTripRoute && (
       <ItineraryBar
         items={itinerary}
+        selectedTransport={selectedTransport}
         onRemove={removePlace}
         onClear={clearItinerary}
         onOpenPlan={openPlan}
@@ -509,14 +758,52 @@ export default function App() {
       items={itinerary}
       days={days}
       tier={tier}
+      currency={currency}
+      partySize={partySize}
+      selectedTransport={selectedTransport}
+      checkedPrepIds={checkedPrepIds}
+      checkedPlaceIds={checkedPlaceIds}
+      placeReasons={placeReasons}
       onLoadTrip={loadTrip}
+      onOpenTripPage={openTripPage}
+      onPendingAuthSuccess={handlePendingAuthSuccess}
       activeTripId={activeTripId}
       onActiveTripIdChange={setActiveTripId}
       onOpenAdmin={() => navigateTo('/admin')}
     />
+    <PlanMyTripModal
+      open={isPlanWizardOpen}
+      initialPreferences={wizardPrefs}
+      catalog={allPlaces}
+      onApplyGeneratedTrip={handleApplyGeneratedTrip}
+      onClose={() => setIsPlanWizardOpen(false)}
+    />
     {isPlanOpen && (
       <Suspense fallback={<p className="plan-loading" role="status">Preparing your checklist...</p>}>
-        <GeneratePlanModal open items={itinerary} tripDays={days} currency={currency} onClose={closePlan} onReorder={reorderItinerary} />
+        <GeneratePlanModal
+          open
+          items={itinerary}
+          tripDays={days}
+          currency={currency}
+          selectedTransport={selectedTransport}
+          onSelectTransport={setSelectedTransport}
+          checkedPrepIds={checkedPrepIds}
+          onChangeCheckedPrepIds={setCheckedPrepIds}
+          checkedPlaceIds={checkedPlaceIds}
+          onChangeCheckedPlaceIds={setCheckedPlaceIds}
+          placeReasons={placeReasons}
+          onReopenWizard={() => {
+            setIsPlanOpen(false)
+            setIsPlanWizardOpen(true)
+          }}
+          onSaveAndView={performSaveAndView}
+          isSaving={isSavingTrip}
+          tripName={tripName}
+          onChangeTripName={setTripName}
+          allPlaces={allPlaces}
+          onClose={closePlan}
+          onReorder={reorderItinerary}
+        />
       </Suspense>
     )}
     {isSuggestOpen && (
@@ -532,7 +819,7 @@ export default function App() {
         onRequestSignIn={() => { setIsSuggestOpen(false); setIsAccountOpen(true) }}
       />
     )}
-    {!isAdminRoute && (
+    {!isAdminRoute && !isTripRoute && (
       <button
         type="button"
         className="low-data-toggle"

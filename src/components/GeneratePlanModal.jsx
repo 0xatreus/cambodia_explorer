@@ -1,36 +1,63 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, CheckCircle2, Clock3, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, Clock3, Plus, RefreshCw, Save, Sparkles, Trash2, X } from 'lucide-react'
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import { GENERAL_CHECKLIST, LOCATION_CHECKLISTS } from '../data/checklists'
 import { getTransportOptions, LOCAL_TRANSPORT } from '../data/transport'
-import { CITIES } from '../data/places'
+import { CITIES, PLACES } from '../data/places'
 import { formatMoney } from '../data/money'
+import { calculateTransportCost } from '../lib/tripBudget'
+import { buildDays } from '../lib/tripPlanFormat'
 
-function buildDays(items, tripDays) {
-  const days = items.reduce((plan, place) => {
-    const currentDay = plan[plan.length - 1]
-    if (!currentDay || currentDay.city !== place.city || currentDay.hours + place.time > 7) {
-      plan.push({ city: place.city, hours: place.time, cost: place.cost, places: [place] })
-    } else {
-      currentDay.hours += place.time
-      currentDay.cost += place.cost
-      currentDay.places.push(place)
-    }
-    return plan
-  }, [])
-  while (days.length < tripDays) days.push({ city: null, hours: 0, cost: 0, places: [] })
-  return days
-}
-
-export default function GeneratePlanModal({ open, items, tripDays, currency, onClose, onReorder }) {
+export default function GeneratePlanModal({
+  open,
+  items,
+  tripDays,
+  currency,
+  selectedTransport: externalSelectedTransport,
+  onSelectTransport,
+  checkedPrepIds: externalCheckedPrepIds,
+  onChangeCheckedPrepIds,
+  checkedPlaceIds: externalCheckedPlaceIds,
+  onChangeCheckedPlaceIds,
+  placeReasons = {},
+  onSwapPlace,
+  onRemovePlace,
+  onAddPlace,
+  onReopenWizard,
+  onSaveAndView,
+  isSaving = false,
+  tripName = 'My Cambodia trip',
+  onChangeTripName,
+  onClose,
+  onReorder,
+  allPlaces = PLACES,
+}) {
   const panelRef = useRef(null)
   const overlayRef = useRef(null)
   const preservedScrollTopRef = useRef(null)
   const previousFocusRef = useRef(null)
-  const [checkedPrepIds, setCheckedPrepIds] = useState(new Set())
-  const [checkedPlaceIds, setCheckedPlaceIds] = useState(new Set())
+  const [internalCheckedPrepIds, setInternalCheckedPrepIds] = useState(new Set())
+  const [internalCheckedPlaceIds, setInternalCheckedPlaceIds] = useState(new Set())
   const [orderedItems, setOrderedItems] = useState(items)
-  const [selectedTransport, setSelectedTransport] = useState({})
+  const [expandedGroupIds, setExpandedGroupIds] = useState(() => new Set(['general']))
+  const [internalSelectedTransport, setInternalSelectedTransport] = useState({})
+  const [addingForCity, setAddingForCity] = useState(null)
+
+  const selectedTransport = externalSelectedTransport ?? internalSelectedTransport
+  const checkedPrepIds = externalCheckedPrepIds ?? internalCheckedPrepIds
+  const checkedPlaceIds = externalCheckedPlaceIds ?? internalCheckedPlaceIds
+
+  const updateTransportSelection = (from, to, index) => {
+    setInternalSelectedTransport(current => {
+      const next = {
+        ...(externalSelectedTransport ?? current),
+        [`${from}-${to}`]: index,
+        [`${to}-${from}`]: index,
+      }
+      onSelectTransport?.(next)
+      return next
+    })
+  }
 
   useEffect(() => setOrderedItems(items), [items])
   useLayoutEffect(() => {
@@ -38,9 +65,69 @@ export default function GeneratePlanModal({ open, items, tripDays, currency, onC
     const scrollTop = preservedScrollTopRef.current
     overlayRef.current.scrollTop = scrollTop
     preservedScrollTopRef.current = null
-  }, [orderedItems, items])
+  }, [orderedItems, items, expandedGroupIds])
 
   const locations = useMemo(() => [...new Set(orderedItems.map(place => place.city))], [orderedItems])
+  const checklistGroups = useMemo(
+    () => [
+      { id: 'general', title: 'Every Cambodia trip', items: GENERAL_CHECKLIST },
+      ...locations
+        .filter(city => (LOCATION_CHECKLISTS[city] || []).length > 0)
+        .map(city => ({
+          id: `city-${city.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+          title: city,
+          items: LOCATION_CHECKLISTS[city] || [],
+        })),
+    ],
+    [locations]
+  )
+  const allGroupsExpanded = useMemo(
+    () => checklistGroups.length > 0 && checklistGroups.every(group => expandedGroupIds.has(group.id)),
+    [checklistGroups, expandedGroupIds]
+  )
+  const totalPrepItems = useMemo(
+    () => checklistGroups.reduce((sum, group) => sum + group.items.length, 0),
+    [checklistGroups]
+  )
+  const totalCheckedPrepItems = useMemo(
+    () =>
+      checklistGroups.reduce(
+        (sum, group) => sum + group.items.filter(item => checkedPrepIds.has(item.id)).length,
+        0
+      ),
+    [checklistGroups, checkedPrepIds]
+  )
+
+  const preserveScroll = callback => {
+    const scrollTop = overlayRef.current?.scrollTop ?? 0
+    preservedScrollTopRef.current = scrollTop
+    callback()
+    window.requestAnimationFrame(() => {
+      if (!overlayRef.current) return
+      overlayRef.current.scrollTop = scrollTop
+      window.requestAnimationFrame(() => {
+        if (overlayRef.current) overlayRef.current.scrollTop = scrollTop
+      })
+    })
+  }
+
+  const toggleGroup = groupId => {
+    preserveScroll(() => {
+      setExpandedGroupIds(current => {
+        const next = new Set(current)
+        next.has(groupId) ? next.delete(groupId) : next.add(groupId)
+        return next
+      })
+    })
+  }
+
+  const toggleAllGroups = () => {
+    preserveScroll(() => {
+      setExpandedGroupIds(
+        allGroupsExpanded ? new Set() : new Set(checklistGroups.map(group => group.id))
+      )
+    })
+  }
   const transportLegs = useMemo(
     () =>
       locations
@@ -52,25 +139,59 @@ export default function GeneratePlanModal({ open, items, tripDays, currency, onC
         })),
     [locations]
   )
-  const selectedTransportCost = transportLegs.reduce((total, leg) => {
-    const option = leg.options[selectedTransport[`${leg.from}-${leg.to}`] || 0]
-    if (!option || option.costMin == null) return total
-    return total + (option.costMin + (option.costMax ?? option.costMin)) / 2
-  }, 0)
+  const selectedTransportCost = useMemo(
+    () => calculateTransportCost(orderedItems, selectedTransport),
+    [orderedItems, selectedTransport]
+  )
 
-  const toggleChecklistItem = id =>
-    setCheckedPrepIds(current => {
-      const next = new Set(current)
-      next.has(id) ? next.delete(id) : next.add(id)
-      return next
-    })
+  const toggleChecklistItem = id => {
+    const next = new Set(checkedPrepIds)
+    next.has(id) ? next.delete(id) : next.add(id)
+    setInternalCheckedPrepIds(next)
+    onChangeCheckedPrepIds?.(next)
+  }
 
-  const togglePlaceItem = id =>
-    setCheckedPlaceIds(current => {
-      const next = new Set(current)
-      next.has(id) ? next.delete(id) : next.add(id)
-      return next
-    })
+  const togglePlaceItem = id => {
+    const next = new Set(checkedPlaceIds)
+    next.has(id) ? next.delete(id) : next.add(id)
+    setInternalCheckedPlaceIds(next)
+    onChangeCheckedPlaceIds?.(next)
+  }
+
+  const handleSwap = place => {
+    const currentIds = new Set(orderedItems.map(item => item.id))
+    const candidates = allPlaces.filter(
+      candidate => candidate.city === place.city && !currentIds.has(candidate.id)
+    )
+    if (!candidates.length) return
+    const sameCategory = candidates.filter(candidate => candidate.category === place.category)
+    const replacement = (sameCategory.length ? sameCategory : candidates)[0]
+    const nextItems = orderedItems.map(item => (item.id === place.id ? replacement : item))
+    setOrderedItems(nextItems)
+    onSwapPlace ? onSwapPlace(place.id, replacement) : onReorder?.(nextItems)
+  }
+
+  const handleRemove = placeId => {
+    const nextItems = orderedItems.filter(item => item.id !== placeId)
+    setOrderedItems(nextItems)
+    onRemovePlace ? onRemovePlace(placeId) : onReorder?.(nextItems)
+  }
+
+  const handleAdd = newPlace => {
+    const lastIndexInCity = orderedItems.reduce(
+      (acc, item, idx) => (item.city === newPlace.city ? idx : acc),
+      -1
+    )
+    const nextItems = [...orderedItems]
+    if (lastIndexInCity >= 0) {
+      nextItems.splice(lastIndexInCity + 1, 0, newPlace)
+    } else {
+      nextItems.push(newPlace)
+    }
+    setOrderedItems(nextItems)
+    setAddingForCity(null)
+    onAddPlace ? onAddPlace(newPlace, nextItems) : onReorder?.(nextItems)
+  }
 
   const moveCity = (city, direction) => {
     const scrollTop = overlayRef.current?.scrollTop || 0
@@ -150,14 +271,25 @@ export default function GeneratePlanModal({ open, items, tripDays, currency, onC
               Your day-by-day checklist
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid min-h-[44px] min-w-[44px] place-items-center rounded-full border border-[#DCE4DA] bg-white text-[#17302A] hover:border-[#1F4D3A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2A33A]"
-            aria-label="Close generated checklist"
-          >
-            <X aria-hidden="true" size={20} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onReopenWizard && (
+              <button
+                type="button"
+                onClick={onReopenWizard}
+                className="suggest-secondary"
+              >
+                <Sparkles size={15} aria-hidden="true" /> Adjust preferences
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="grid min-h-[44px] min-w-[44px] place-items-center rounded-full border border-[#DCE4DA] bg-white text-[#17302A] hover:border-[#1F4D3A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2A33A]"
+              aria-label="Close generated checklist"
+            >
+              <X aria-hidden="true" size={20} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+            </button>
+          </div>
         </div>
 
         {items.length === 0 ? (
@@ -175,37 +307,76 @@ export default function GeneratePlanModal({ open, items, tripDays, currency, onC
                   <p className="prep-kicker">A calmer departure</p>
                   <h3 id="prep-title">Before you go</h3>
                 </div>
-                <span>
-                  {checkedPrepIds.size}/
-                  {GENERAL_CHECKLIST.length +
-                    locations.reduce((count, city) => count + (LOCATION_CHECKLISTS[city]?.length || 0), 0)}{' '}
-                  done
-                </span>
-              </div>
-              <div className="prep-checklist__group">
-                <h4>Every Cambodia trip</h4>
-                {GENERAL_CHECKLIST.map(item => (
-                  <ChecklistItem
-                    key={item.id}
-                    item={item}
-                    checked={checkedPrepIds.has(item.id)}
-                    onToggle={toggleChecklistItem}
-                  />
-                ))}
-              </div>
-              {locations.map(city => (
-                <div className="prep-checklist__group" key={city}>
-                  <h4>{city}</h4>
-                  {(LOCATION_CHECKLISTS[city] || []).map(item => (
-                    <ChecklistItem
-                      key={item.id}
-                      item={item}
-                      checked={checkedPrepIds.has(item.id)}
-                      onToggle={toggleChecklistItem}
-                    />
-                  ))}
+                <div className="prep-checklist__actions">
+                  <span className="prep-checklist__total">
+                    {totalCheckedPrepItems}/{totalPrepItems} done
+                  </span>
+                  <button
+                    type="button"
+                    className="prep-checklist__toggle-all"
+                    onMouseDown={event => event.preventDefault()}
+                    onClick={toggleAllGroups}
+                  >
+                    {allGroupsExpanded ? 'Collapse all' : 'Expand all'}
+                  </button>
                 </div>
-              ))}
+              </div>
+              {checklistGroups.map(group => {
+                const isExpanded = expandedGroupIds.has(group.id)
+                const doneCount = group.items.filter(item => checkedPrepIds.has(item.id)).length
+                const panelId = `prep-panel-${group.id}`
+                return (
+                  <div
+                    className={`prep-checklist__group${isExpanded ? ' is-open' : ''}`}
+                    key={group.id}
+                  >
+                    <h4 className="prep-checklist__group-heading">
+                      <button
+                        type="button"
+                        className="prep-checklist__trigger"
+                        aria-expanded={isExpanded}
+                        aria-controls={panelId}
+                        onMouseDown={event => event.preventDefault()}
+                        onClick={() => toggleGroup(group.id)}
+                      >
+                        <span className="prep-checklist__trigger-left">
+                          <ChevronDown
+                            size={16}
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="prep-checklist__chevron"
+                            aria-hidden="true"
+                          />
+                          <span className="prep-checklist__group-title">{group.title}</span>
+                        </span>
+                        <span className="prep-checklist__group-count">
+                          {doneCount}/{group.items.length} done
+                        </span>
+                      </button>
+                    </h4>
+                    <div
+                      id={panelId}
+                      className="prep-checklist__collapse"
+                      aria-hidden={!isExpanded}
+                    >
+                      <div className="prep-checklist__collapse-inner">
+                        <div className="prep-checklist__items">
+                          {group.items.map(item => (
+                            <ChecklistItem
+                              key={item.id}
+                              item={item}
+                              checked={checkedPrepIds.has(item.id)}
+                              disabled={!isExpanded}
+                              onToggle={toggleChecklistItem}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
             </section>
 
             <section className="transport-section" aria-labelledby="transport-title">
@@ -254,17 +425,21 @@ export default function GeneratePlanModal({ open, items, tripDays, currency, onC
               </p>
               {transportLegs
                 .filter(leg => leg.options.length)
-                .map(leg => (
-                  <TransportGroup
-                    key={`${leg.from}-${leg.to}`}
-                    title={`${leg.from} to ${leg.to}`}
-                    options={leg.options}
-                    selectedIndex={selectedTransport[`${leg.from}-${leg.to}`] || 0}
-                    onSelect={index =>
-                      setSelectedTransport(current => ({ ...current, [`${leg.from}-${leg.to}`]: index }))
-                    }
-                  />
-                ))}
+                .map(leg => {
+                  const legKey = `${leg.from}-${leg.to}`
+                  const selectedIdx =
+                    selectedTransport[legKey] ?? selectedTransport[`${leg.to}-${leg.from}`] ?? 0
+                  return (
+                    <TransportGroup
+                      key={legKey}
+                      legKey={legKey}
+                      title={`${leg.from} to ${leg.to}`}
+                      options={leg.options}
+                      selectedIndex={selectedIdx}
+                      onSelect={index => updateTransportSelection(leg.from, leg.to, index)}
+                    />
+                  )
+                })}
               {locations.map(city => (
                 <TransportGroup key={city} title={`Around ${city}`} options={LOCAL_TRANSPORT[city] || []} local />
               ))}
@@ -278,9 +453,16 @@ export default function GeneratePlanModal({ open, items, tripDays, currency, onC
                   aria-labelledby={`day-${index + 1}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 id={`day-${index + 1}`} className="font-display text-lg font-bold text-[#17302A]">
-                      Day {index + 1}
-                    </h3>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 id={`day-${index + 1}`} className="font-display text-lg font-bold text-[#17302A]">
+                        Day {index + 1}
+                      </h3>
+                      {day.city && (
+                        <span className="rounded-full bg-[#E7EDD4] px-2.5 py-0.5 text-xs font-semibold text-[#1F4D3A]">
+                          {day.city}
+                        </span>
+                      )}
+                    </div>
                     {day.places.length > 0 && (
                       <p className="flex items-center gap-1.5 text-xs font-semibold text-[#4F6358]">
                         <Clock3 aria-hidden="true" size={15} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
@@ -288,52 +470,166 @@ export default function GeneratePlanModal({ open, items, tripDays, currency, onC
                       </p>
                     )}
                   </div>
+                  {day.travelNote && (
+                    <p className="mt-2 rounded-lg bg-[#FFF3DC] px-3 py-1.5 text-xs font-medium text-[#8C531B]">
+                      Transfer: {day.travelNote}
+                    </p>
+                  )}
                   {day.places.length === 0 ? (
                     <p className="mt-4 text-xs text-[#4F6358]">
-                      Rest day. Leave room for weather, laundry, or a place you discover on the way.
+                      Rest day. {day.restReason || 'Leave room for weather, laundry, or a place you discover on the way.'}
                     </p>
                   ) : (
                     <ul className="mt-4 divide-y divide-[#DCE4DA]">
                       {day.places.map((place) => {
                         const inputId = `check-${place.id}`
+                        const reason = placeReasons[place.id]
                         return (
                           <li key={place.id} className="py-3 first:pt-0 last:pb-0">
-                            <label htmlFor={inputId} className="flex min-h-[44px] cursor-pointer items-start gap-3">
-                              <input
-                                id={inputId}
-                                type="checkbox"
-                                checked={checkedPlaceIds.has(place.id)}
-                                onChange={() => togglePlaceItem(place.id)}
-                                className="mt-1 h-5 w-5 rounded border-[#DCE4DA] accent-[#1F4D3A] focus:ring-2 focus:ring-[#F2A33A]"
-                              />
-                              <span>
-                                <span
-                                  className={`block font-display font-semibold text-sm text-[#17302A] ${
-                                    checkedPlaceIds.has(place.id) ? 'line-through text-[#4F6358]' : ''
-                                  }`}
-                                >
-                                  {place.name}
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <label htmlFor={inputId} className="flex min-h-[44px] flex-1 cursor-pointer items-start gap-3">
+                                <input
+                                  id={inputId}
+                                  type="checkbox"
+                                  checked={checkedPlaceIds.has(place.id)}
+                                  onChange={() => togglePlaceItem(place.id)}
+                                  className="mt-1 h-5 w-5 rounded border-[#DCE4DA] accent-[#1F4D3A] focus:ring-2 focus:ring-[#F2A33A]"
+                                />
+                                <span>
+                                  <span className="flex flex-wrap items-center gap-2">
+                                    <span
+                                      className={`font-display font-semibold text-sm text-[#17302A] ${
+                                        checkedPlaceIds.has(place.id) ? 'line-through text-[#4F6358]' : ''
+                                      }`}
+                                    >
+                                      {place.name}
+                                    </span>
+                                    {reason && (
+                                      <span className="place-reason-badge">
+                                        {reason}
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="mt-0.5 block text-xs text-[#4F6358]">
+                                    {place.city} · {formatMoney(place.cost, currency)} · {place.time}h
+                                  </span>
+                                  <span className="mt-0.5 block text-xs italic text-[#4F6358]">
+                                    Tip: {place.tip}
+                                  </span>
                                 </span>
-                                <span className="mt-0.5 block text-xs text-[#4F6358]">
-                                  {place.city} · {formatMoney(place.cost, currency)} · {place.time}h
-                                </span>
-                                <span className="mt-0.5 block text-xs italic text-[#4F6358]">
-                                  Tip: {place.tip}
-                                </span>
-                              </span>
-                            </label>
+                              </label>
+                              {(onSwapPlace || onRemovePlace || onReorder) && (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    className="plan-stop-action"
+                                    onClick={() => handleSwap(place)}
+                                    aria-label={`Swap ${place.name}`}
+                                    title="Swap for another place in this city"
+                                  >
+                                    <RefreshCw size={13} aria-hidden="true" /> Swap
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="plan-stop-action plan-stop-action--danger"
+                                    onClick={() => handleRemove(place.id)}
+                                    aria-label={`Remove ${place.name}`}
+                                    title="Remove stop"
+                                  >
+                                    <Trash2 size={13} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </li>
                         )
                       })}
                     </ul>
                   )}
+                  {day.city && (
+                    <div className="mt-3 pt-2 border-t border-dashed border-[#DCE4DA]">
+                      {addingForCity === `${index}-${day.city}` ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={`Add a stop in ${day.city}`}
+                            className="admin-select max-w-xs"
+                            defaultValue=""
+                            onChange={e => {
+                              const picked = allPlaces.find(p => p.id === e.target.value)
+                              if (picked) handleAdd(picked)
+                            }}
+                          >
+                            <option value="" disabled>
+                              Choose a place in {day.city}…
+                            </option>
+                            {allPlaces
+                              .filter(p => p.city === day.city && !orderedItems.some(item => item.id === p.id))
+                              .map(p => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} ({formatMoney(p.cost, currency)} · {p.time}h)
+                                </option>
+                              ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="plan-stop-action"
+                            onClick={() => setAddingForCity(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="plan-stop-action"
+                          onClick={() => setAddingForCity(`${index}-${day.city}`)}
+                        >
+                          <Plus size={13} aria-hidden="true" /> Add stop in {day.city}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </section>
               ))}
             </div>
-            <p className="mt-6 flex items-center gap-2 text-xs font-medium text-[#1F4D3A]">
-              <CheckCircle2 aria-hidden="true" size={18} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-              Check off each stop as your trip takes shape.
-            </p>
+            <div className="plan-modal-footer">
+              <p className="flex items-center gap-2 text-xs font-medium text-[#1F4D3A]">
+                <CheckCircle2 aria-hidden="true" size={18} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                Check off each stop as your trip takes shape.
+              </p>
+              {onSaveAndView && (
+                <div className="plan-modal-footer__save">
+                  {onChangeTripName && (
+                    <input
+                      type="text"
+                      aria-label="Trip name"
+                      value={tripName}
+                      onChange={event => onChangeTripName(event.target.value)}
+                      maxLength={80}
+                      placeholder="Name your trip"
+                      className="plan-modal-footer__input"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="trip-bar__generate-btn"
+                    disabled={isSaving}
+                    onClick={() =>
+                      onSaveAndView({
+                        items: orderedItems,
+                        selectedTransport,
+                        checkedPrepIds: [...checkedPrepIds],
+                        checkedPlaceIds: [...checkedPlaceIds],
+                        name: tripName,
+                      })
+                    }
+                  >
+                    <Save size={16} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                    <span>{isSaving ? 'Saving…' : 'Save and view trip'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </>
         )}
       </section>
@@ -341,12 +637,14 @@ export default function GeneratePlanModal({ open, items, tripDays, currency, onC
   )
 }
 
-function ChecklistItem({ item, checked, onToggle }) {
+function ChecklistItem({ item, checked, disabled = false, onToggle }) {
   return (
     <label className={`prep-item${checked ? ' is-checked' : ''}`}>
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
+        tabIndex={disabled ? -1 : 0}
         onChange={() => onToggle(item.id)}
       />
       <span>{item.label}</span>
@@ -354,31 +652,102 @@ function ChecklistItem({ item, checked, onToggle }) {
   )
 }
 
-function TransportGroup({ title, options, local = false, selectedIndex, onSelect }) {
+function TransportGroup({ legKey, title, options, local = false, selectedIndex = 0, onSelect }) {
+  const inputRefs = useRef([])
   if (!options.length) return null
-  return (
-    <div className="transport-group">
-      <h4>{title}</h4>
-      <div className="transport-options">
-        {options.map((option, index) => (
-          <button
-            type="button"
-            className={`transport-option${!local && selectedIndex === index ? ' is-selected' : ''}`}
-            onClick={() => !local && onSelect?.(index)}
-            key={`${title}-${option.title}`}
-            aria-pressed={!local && selectedIndex === index}
-          >
-            <div className="transport-option__top">
-              <span>{option.mode}</span>
-              <b>{option.title}</b>
-              <em>{local ? option.cost : `${option.time} · ${option.cost}`}</em>
+
+  if (local) {
+    return (
+      <div className="transport-group">
+        <h4>{title}</h4>
+        <div className="transport-options">
+          {options.map(option => (
+            <div className="transport-option transport-option--local" key={`${title}-${option.title}`}>
+              <div className="transport-option__top">
+                <span>{option.mode}</span>
+                <b>{option.title}</b>
+                <em>{option.cost}</em>
+              </div>
+              <p>{option.detail}</p>
+              <small>{option.fit || 'Reference option'}</small>
             </div>
-            <p>{option.detail}</p>
-            <small>{option.fit || 'Reference option'}</small>
-          </button>
-        ))}
+          ))}
+        </div>
       </div>
-    </div>
+    )
+  }
+
+  const groupName = `transport-${(legKey || title).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`
+
+  const handleKeyDown = (event, index) => {
+    const count = options.length
+    if (!count) return
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      const next = (index + 1) % count
+      onSelect?.(next)
+      inputRefs.current[next]?.focus()
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const prev = (index - 1 + count) % count
+      onSelect?.(prev)
+      inputRefs.current[prev]?.focus()
+    } else if (event.key === ' ' || event.key === 'Spacebar') {
+      event.preventDefault()
+      onSelect?.(index)
+    }
+  }
+
+  return (
+    <fieldset className="transport-group" role="radiogroup" aria-label={title}>
+      <legend>{title}</legend>
+      <div className="transport-options">
+        {options.map((option, index) => {
+          const isSelected = selectedIndex === index
+          const inputId = `${groupName}-${index}`
+          return (
+            <label
+              htmlFor={inputId}
+              className={`transport-option${isSelected ? ' is-selected' : ''}`}
+              key={`${title}-${option.title}`}
+            >
+              <input
+                ref={el => {
+                  inputRefs.current[index] = el
+                }}
+                id={inputId}
+                type="radio"
+                name={groupName}
+                value={index}
+                checked={isSelected}
+                onChange={() => onSelect?.(index)}
+                onKeyDown={event => handleKeyDown(event, index)}
+                className="transport-option__radio"
+              />
+              <div className="transport-option__header">
+                <div className="transport-option__top">
+                  <span>{option.mode}</span>
+                  <b>{option.title}</b>
+                  <em>{`${option.time} · ${option.cost}`}</em>
+                </div>
+                <span className="transport-option__indicator" aria-hidden="true">
+                  {isSelected ? (
+                    <span className="transport-option__badge">
+                      <Check size={13} strokeWidth={2.5} />
+                      Selected
+                    </span>
+                  ) : (
+                    <span className="transport-option__dot" />
+                  )}
+                </span>
+              </div>
+              <p>{option.detail}</p>
+              <small>{option.fit || 'Reference option'}</small>
+            </label>
+          )
+        })}
+      </div>
+    </fieldset>
   )
 }
 
@@ -431,3 +800,6 @@ function RouteMapSizeFix() {
 
   return null
 }
+
+export { ChecklistItem, TransportGroup, RoutePreviewMap }
+

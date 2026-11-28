@@ -10,5 +10,5 @@ data/*.sqlite-wal
 !.env.example
 /tmp/
 data/uploads/
-
+data/cache/
 data/*.jsonl
