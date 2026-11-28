@@ -10,7 +10,15 @@ export default function AccountPanel({
   items,
   days,
   tier,
+  currency = 'USD',
+  partySize = 1,
+  selectedTransport = {},
+  checkedPrepIds = [],
+  checkedPlaceIds = [],
+  placeReasons = {},
   onLoadTrip,
+  onOpenTripPage,
+  onPendingAuthSuccess,
   activeTripId,
   onActiveTripIdChange,
   onOpenAdmin,
@@ -19,11 +27,19 @@ export default function AccountPanel({
   const [form, setForm] = useState({ username: '', email: '', password: '' })
   const [tripName, setTripName] = useState('My Cambodia trip')
   const [trips, setTrips] = useState([])
+  const [localSavedTrip, setLocalSavedTrip] = useState(null)
   const [message, setMessage] = useState('')
   const [isBusy, setIsBusy] = useState(false)
 
   useEffect(() => {
-    if (!open || !user) return
+    if (!open) return
+    try {
+      const raw = JSON.parse(window.localStorage.getItem('ce-saved-local-trip') || 'null')
+      setLocalSavedTrip(raw && Array.isArray(raw.placeIds) && raw.placeIds.length ? raw : null)
+    } catch {
+      setLocalSavedTrip(null)
+    }
+    if (!user) return
     setMessage('')
     api.listTrips().then(result => setTrips(result.trips)).catch(error => setMessage(error.message))
   }, [open, user])
@@ -39,6 +55,10 @@ export default function AccountPanel({
       const result = mode === 'login' ? await api.login({ email: form.email, password: form.password }) : await api.register(form)
       onAuthChange(result.user)
       setForm({ username: '', email: '', password: '' })
+      if (onPendingAuthSuccess) {
+        await onPendingAuthSuccess(result.user)
+        return
+      }
       if (items.length) setMessage('Your current guest trip is still here. Save it below when you are ready.')
     } catch (error) {
       setMessage(error.message)
@@ -56,16 +76,35 @@ export default function AccountPanel({
     setIsBusy(true)
     setMessage('')
     try {
-      const body = { name: tripName, days, tier, placeIds: items.map(place => place.id) }
+      const body = {
+        name: tripName,
+        days,
+        tier,
+        currency,
+        partySize,
+        placeIds: items.map(place => place.id),
+        selectedTransport,
+        checkedPrepIds: Array.isArray(checkedPrepIds) ? checkedPrepIds : [...checkedPrepIds],
+        checkedPlaceIds: Array.isArray(checkedPlaceIds) ? checkedPlaceIds : [...checkedPlaceIds],
+        placeReasons,
+      }
       if (activeTripId) {
         const result = await api.updateTrip(activeTripId, body)
         setTrips(current => current.map(trip => trip.id === activeTripId ? result.trip : trip))
         setMessage('Trip updated.')
+        if (onOpenTripPage) {
+          onClose()
+          onOpenTripPage(result.trip.id)
+        }
       } else {
         const result = await api.createTrip(body)
         setTrips(current => [result.trip, ...current])
         onActiveTripIdChange(result.trip.id)
         setMessage('Trip saved.')
+        if (onOpenTripPage) {
+          onClose()
+          onOpenTripPage(result.trip.id)
+        }
       }
     } catch (error) {
       setMessage(error.message)
@@ -182,6 +221,46 @@ export default function AccountPanel({
                 Your password is encrypted with bcrypt. Saved trips stay tied to this device until you sign in.
               </p>
             </form>
+            {localSavedTrip && (
+              <section className="saved-trips" aria-labelledby="saved-trips-guest-heading">
+                <div className="saved-trips__heading">
+                  <h3 id="saved-trips-guest-heading">Saved trips (this device)</h3>
+                  <span>1</span>
+                </div>
+                <ul>
+                  <li>
+                    <button
+                      type="button"
+                      className="saved-trip-card"
+                      onClick={() => {
+                        if (onOpenTripPage) {
+                          onOpenTripPage('local')
+                        } else if (onLoadTrip) {
+                          onLoadTrip(localSavedTrip)
+                        }
+                        onClose()
+                      }}
+                    >
+                      <b>{localSavedTrip.name || 'My Cambodia trip'}</b>
+                      <small>
+                        {localSavedTrip.days || 5} days · {localSavedTrip.placeIds.length} stops · {localSavedTrip.tier || 'value'} tier
+                      </small>
+                    </button>
+                    <button
+                      type="button"
+                      className="saved-trip-delete"
+                      onClick={() => {
+                        window.localStorage.removeItem('ce-saved-local-trip')
+                        setLocalSavedTrip(null)
+                      }}
+                      aria-label={`Delete ${localSavedTrip.name || 'My Cambodia trip'}`}
+                    >
+                      <Trash2 size={16} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                    </button>
+                  </li>
+                </ul>
+              </section>
+            )}
           </>
         ) : (
           <>
@@ -240,7 +319,11 @@ export default function AccountPanel({
                         type="button"
                         className="saved-trip-card"
                         onClick={() => {
-                          onLoadTrip(trip)
+                          if (onOpenTripPage) {
+                            onOpenTripPage(trip.id)
+                          } else {
+                            onLoadTrip(trip)
+                          }
                           onClose()
                         }}
                       >

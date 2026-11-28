@@ -50,6 +50,17 @@ addColumnIfMissing('users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0')
 addColumnIfMissing('users', 'role', "TEXT NOT NULL DEFAULT 'user'")
 addColumnIfMissing('users', 'disabled_at', 'TEXT')
 
+addColumnIfMissing('trips', 'selected_transport', "TEXT NOT NULL DEFAULT '{}'")
+addColumnIfMissing('trips', 'checked_prep_ids', "TEXT NOT NULL DEFAULT '[]'")
+addColumnIfMissing('trips', 'checked_place_ids', "TEXT NOT NULL DEFAULT '[]'")
+addColumnIfMissing('trips', 'currency', "TEXT NOT NULL DEFAULT 'USD'")
+addColumnIfMissing('trips', 'party_size', 'INTEGER NOT NULL DEFAULT 1')
+addColumnIfMissing('trips', 'place_reasons', "TEXT NOT NULL DEFAULT '{}'")
+addColumnIfMissing('trips', 'share_token', 'TEXT')
+addColumnIfMissing('trips', 'share_enabled', 'INTEGER NOT NULL DEFAULT 0')
+
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS trips_share_token_idx ON trips(share_token) WHERE share_token IS NOT NULL')
+
 // Keep legacy is_admin and the canonical role column in sync on existing DB files.
 db.exec("UPDATE users SET role = 'admin' WHERE is_admin = 1 AND role != 'admin'")
 db.exec("UPDATE users SET is_admin = 1 WHERE role = 'admin' AND is_admin = 0")
@@ -101,11 +112,164 @@ db.exec(`
     read_at TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS places (
+    id TEXT PRIMARY KEY,
+    external_id TEXT,
+    name TEXT NOT NULL,
+    province TEXT NOT NULL,
+    city TEXT NOT NULL,
+    category TEXT NOT NULL,
+    lat REAL NOT NULL,
+    lng REAL NOT NULL,
+    cost REAL NOT NULL DEFAULT 0,
+    time REAL NOT NULL DEFAULT 2,
+    description TEXT NOT NULL DEFAULT '',
+    tip TEXT NOT NULL DEFAULT '',
+    tag TEXT,
+    tags TEXT NOT NULL DEFAULT '[]',
+    vibe_tags TEXT NOT NULL DEFAULT '[]',
+    dietary_tags TEXT NOT NULL DEFAULT '[]',
+    safety_note TEXT,
+    icon TEXT,
+    community_pick INTEGER NOT NULL DEFAULT 0,
+    wikidata_qid TEXT,
+    wikipedia_url TEXT,
+    wikivoyage_url TEXT,
+    osm_id TEXT,
+    source_urls TEXT NOT NULL DEFAULT '[]',
+    image_url TEXT,
+    thumb_url TEXT,
+    image_source_url TEXT,
+    image_author TEXT,
+    image_license TEXT,
+    image_license_url TEXT,
+    image_width INTEGER,
+    image_height INTEGER,
+    gallery TEXT NOT NULL DEFAULT '[]',
+    match_confidence REAL NOT NULL DEFAULT 0,
+    needs_review INTEGER NOT NULL DEFAULT 0,
+    review_reason TEXT,
+    is_user_submitted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
   CREATE INDEX IF NOT EXISTS suggestions_user_idx ON suggestions(user_id, created_at);
   CREATE INDEX IF NOT EXISTS suggestions_status_idx ON suggestions(status);
   CREATE INDEX IF NOT EXISTS admin_audit_log_created_idx ON admin_audit_log(created_at DESC, id DESC);
   CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications(user_id, created_at DESC);
 `)
+
+// Migrations for places table columns (supports existing DB files that had an older places schema)
+addColumnIfMissing('places', 'external_id', 'TEXT')
+addColumnIfMissing('places', 'city', "TEXT NOT NULL DEFAULT ''")
+addColumnIfMissing('places', 'cost', 'REAL NOT NULL DEFAULT 0')
+addColumnIfMissing('places', 'time', 'REAL NOT NULL DEFAULT 2')
+addColumnIfMissing('places', 'tip', "TEXT NOT NULL DEFAULT ''")
+addColumnIfMissing('places', 'tag', 'TEXT')
+addColumnIfMissing('places', 'tags', "TEXT NOT NULL DEFAULT '[]'")
+addColumnIfMissing('places', 'vibe_tags', "TEXT NOT NULL DEFAULT '[]'")
+addColumnIfMissing('places', 'dietary_tags', "TEXT NOT NULL DEFAULT '[]'")
+addColumnIfMissing('places', 'safety_note', 'TEXT')
+addColumnIfMissing('places', 'icon', 'TEXT')
+addColumnIfMissing('places', 'community_pick', 'INTEGER NOT NULL DEFAULT 0')
+addColumnIfMissing('places', 'wikidata_qid', 'TEXT')
+addColumnIfMissing('places', 'wikipedia_url', 'TEXT')
+addColumnIfMissing('places', 'wikivoyage_url', 'TEXT')
+addColumnIfMissing('places', 'osm_id', 'TEXT')
+addColumnIfMissing('places', 'source_urls', "TEXT NOT NULL DEFAULT '[]'")
+addColumnIfMissing('places', 'image_url', 'TEXT')
+addColumnIfMissing('places', 'thumb_url', 'TEXT')
+addColumnIfMissing('places', 'image_source_url', 'TEXT')
+addColumnIfMissing('places', 'image_author', 'TEXT')
+addColumnIfMissing('places', 'image_license', 'TEXT')
+addColumnIfMissing('places', 'image_license_url', 'TEXT')
+addColumnIfMissing('places', 'image_width', 'INTEGER')
+addColumnIfMissing('places', 'image_height', 'INTEGER')
+addColumnIfMissing('places', 'gallery', "TEXT NOT NULL DEFAULT '[]'")
+addColumnIfMissing('places', 'match_confidence', 'REAL NOT NULL DEFAULT 0')
+addColumnIfMissing('places', 'needs_review', 'INTEGER NOT NULL DEFAULT 0')
+addColumnIfMissing('places', 'review_reason', 'TEXT')
+addColumnIfMissing('places', 'is_user_submitted', 'INTEGER NOT NULL DEFAULT 0')
+addColumnIfMissing('places', 'updated_at', 'TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP')
+
+db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS places_external_id_idx ON places(external_id) WHERE external_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS places_province_idx ON places(province);
+  CREATE INDEX IF NOT EXISTS places_category_idx ON places(category);
+  CREATE INDEX IF NOT EXISTS places_slideshow_idx ON places(needs_review, province, category);
+`)
+
+function hydratePlacesIfEmpty() {
+  if (dbPath === ':memory:') return
+  const count = db.prepare('SELECT COUNT(*) AS count FROM places').get().count
+  if (count > 0) return
+  const seededPath = path.join(__dirname, '..', 'src', 'data', 'seededPlaces.json')
+  if (!fs.existsSync(seededPath)) return
+  try {
+    const items = JSON.parse(fs.readFileSync(seededPath, 'utf8'))
+    if (!Array.isArray(items) || !items.length) return
+    const insert = db.prepare(`
+      INSERT OR IGNORE INTO places (
+        id, external_id, name, province, city, category, lat, lng,
+        cost, time, description, tip, tag, tags, vibe_tags, dietary_tags,
+        safety_note, icon, community_pick,
+        wikidata_qid, wikipedia_url, wikivoyage_url, osm_id,
+        image_url, thumb_url, image_source_url, image_author, image_license, image_license_url,
+        gallery, match_confidence, needs_review, is_user_submitted
+      ) VALUES (
+        @id, @externalId, @name, @province, @city, @category, @lat, @lng,
+        @cost, @time, @description, @tip, @tag, @tags, @vibeTags, @dietaryTags,
+        @safetyNote, @icon, @communityPick,
+        @wikidataQid, @wikipediaUrl, @wikivoyageUrl, @osmId,
+        @imageUrl, @thumbUrl, @imageSourceUrl, @imageAuthor, @imageLicense, @imageLicenseUrl,
+        @gallery, @matchConfidence, @needsReview, 0
+      )
+    `)
+    const tx = db.transaction(list => {
+      for (const p of list) {
+        insert.run({
+          id: p.id,
+          externalId: p.externalId || `catalog:${p.id}`,
+          name: p.name,
+          province: p.province,
+          city: p.city || p.province,
+          category: p.category,
+          lat: p.lat ?? p.coords?.[0] ?? 0,
+          lng: p.lng ?? p.coords?.[1] ?? 0,
+          cost: Number(p.cost || 0),
+          time: Number(p.time || 2),
+          description: p.description || '',
+          tip: p.tip || '',
+          tag: p.tag || null,
+          tags: JSON.stringify(p.tags || []),
+          vibeTags: JSON.stringify(p.vibeTags || p.tags || []),
+          dietaryTags: JSON.stringify(p.dietaryTags || []),
+          safetyNote: p.safetyNote || null,
+          icon: p.icon || '✦',
+          communityPick: p.communityPick ? 1 : 0,
+          wikidataQid: p.wikidataQid || null,
+          wikipediaUrl: p.wikipediaUrl || null,
+          wikivoyageUrl: p.wikivoyageUrl || null,
+          osmId: p.osmId || null,
+          imageUrl: p.imageUrl || null,
+          thumbUrl: p.thumbUrl || null,
+          imageSourceUrl: p.credit?.sourceUrl || null,
+          imageAuthor: p.credit?.author || null,
+          imageLicense: p.credit?.license || null,
+          imageLicenseUrl: p.credit?.licenseUrl || null,
+          gallery: JSON.stringify(Array.isArray(p.gallery) ? p.gallery : []),
+          matchConfidence: Number(p.matchConfidence || 0),
+          needsReview: p.needsReview ? 1 : 0,
+        })
+      }
+    })
+    tx(items)
+  } catch {
+    // Ignore malformed snapshot; npm run seed:places can repopulate
+  }
+}
+
+hydratePlacesIfEmpty()
 
 function parseAdminEmails() {
   return (process.env.CE_ADMIN_EMAILS || '')

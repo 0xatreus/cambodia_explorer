@@ -3,7 +3,7 @@ export const ADDITIONAL_PROVINCES = [
   { name: 'Kampong Cham', subtitle: 'Mekong islands & old temples', color: '#3d7f91', coords: [11.9934, 105.4635] },
   { name: 'Kampong Chhnang', subtitle: 'Pottery villages & lake life', color: '#b27b46', coords: [12.2500, 104.6667] },
   { name: 'Kampong Speu', subtitle: 'Pine forests & mountain air', color: '#5d865f', coords: [11.4533, 104.5200] },
-  { name: 'Kampong Thom', subtitle: 'Ancient capitals & river roads', color: '#7b7198', coords: [12.2500, 104.8800] },
+  { name: 'Kampong Thom', subtitle: 'Ancient capitals & river roads', color: '#7b7198', coords: [12.7111, 104.8887] },
   { name: 'Kandal', subtitle: 'Royal ruins & river edges', color: '#8c6b52', coords: [11.4833, 104.9500] },
   { name: 'Oddar Meanchey', subtitle: 'Frontier ruins & forest roads', color: '#667b55', coords: [14.1817, 103.5176] },
   { name: 'Pailin', subtitle: 'Gem country & forest falls', color: '#5f7890', coords: [12.8489, 102.6093] },

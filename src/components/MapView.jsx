@@ -5,6 +5,7 @@ import MarkerClusterGroup from 'react-leaflet-cluster'
 import { Plus, X } from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
 import { CATEGORY_COLORS, CITIES, PROVINCES } from '../data/places'
+import PlacesSlideshow from './PlacesSlideshow'
 
 const CAMBODIA_BOUNDS = [[9.85, 102.25], [14.75, 107.75]]
 const CATEGORY_GLYPHS = {
@@ -87,6 +88,12 @@ export default function MapView({ activeCity, onSelectCity, filteredPlaces, itin
         {focusedPlace.communityPick && <em className="community-badge">Community pick</em>}
       </div>
       <b>{focusedPlace.name}</b>
+      <PlacesSlideshow
+        variant="compact"
+        place={focusedPlace}
+        lowData={lowData}
+        onSelectPlace={() => onOpenDetails(focusedPlace)}
+      />
       <p>{focusedPlace.description}</p>
       <div className="map-focus-card__actions">
         <button type="button" onClick={() => isFocusedAdded ? onRemovePlace(focusedPlace.id) : onAddPlace(focusedPlace)} className={isFocusedAdded ? 'is-added' : ''}>{isFocusedAdded ? '✓ Saved' : <><Plus size={16} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> Add</>}</button>

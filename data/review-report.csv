@@ -1,0 +1,35 @@
+id,name,province,category,wikidata_qid,osm_id,match_confidence,needs_review,review_reason,image_license,image_author,image_source_url
+ang-trapeang-thmor,Ang Trapeang Thmor Sarus Crane Reserve,Banteay Meanchey,Nature,Q3817,,0.67,true,low_image_confidence,CC BY-SA 4.0,Charles J. Sharp,https://commons.wikimedia.org/wiki/File:Asian_green_bee-eater_(Merops_orientalis_ferrugeiceps)_Tonle_Sap.jpg
+kăng-va-reservoir,Kang Va lotus reservoir,Banteay Meanchey,Activities,Q3817,,0.69,true,low_image_confidence,CC BY-SA 4.0,Meas Sak,"https://commons.wikimedia.org/wiki/File:Sereisophorn_Station,_Banteay_Meanchey.jpg"
+kampong-chhnang-river-market,Psar Leu & Psar Chhnang riverside market,Kampong Chhnang,Food,Q1048147,,0,true,missing_image,,,
+amgpeou-park-chbar-mon,Preah Angkeo & Stung Prek Thnot river park,Kampong Speu,Activities,Q2344811,,0,true,missing_image,,,
+teuk-chab-hot-spring,Te Teuk Pus natural hot springs,Kampong Speu,Nature,Q652867,,0.67,true,low_image_confidence,CC BY-SA 4.0,Wikirictor,https://commons.wikimedia.org/wiki/File:Pich_Nil_bus_stop.jpg
+prasat-kuhak-nokor,Prasat Kuhak Nokor eleventh-century temple,Kampong Thom,Sights,,,0,true,missing_image,,,
+phnom-chhngok-cave,Phnom Chhngok (Phnom Chhnork) cave temple,Kampot,Sights,Q7186565,,0,true,missing_image,,,
+angkol-beach-kep,Angkol Beach & fishing village,Kep,Nature,Q5212727,,0.67,true,low_image_confidence,CC BY-SA 2.5,The original uploader was Maxmajestic at Turkish Wikipedia . Kemal Kaya,https://commons.wikimedia.org/wiki/File:Kep_province_OTRS.jpg
+botum-sakor,Botum Sakor National Park peninsula,Koh Kong,Nature,Q4350416,,0,true,missing_image,,,
+kampi-rapids-kratie,Kampi seasonal Mekong rapids,Kratie,Nature,Q785896,,0.67,true,low_image_confidence,CC BY 3.0,Gonzo Gooner,https://commons.wikimedia.org/wiki/File:Mekong_Islands_at_Kratie_-_panoramio.jpg
+mekong-discovery-trail,Mekong Discovery Trail river cycling,Kratie,Activities,Q6436397,,0.67,true,low_image_confidence,CC BY-SA 4.0,BrianChap,https://commons.wikimedia.org/wiki/File:KratieAerial.jpg
+phnom-sombok,Phnom Sombok hilltop monastery,Kratie,Sights,Q785896,,0.67,true,low_image_confidence,CC BY-SA 4.0,© Pierre André,https://commons.wikimedia.org/wiki/File:Kratie.-_Krong_Kracheh_(2).jpg
+wat-roka-kandal,Wat Roka Kandal wooden pagoda,Kratie,Sights,,,0,true,missing_image,,,
+romnea-waterfall,Romnea forest waterfall,Mondulkiri,Nature,Q652830,,0.67,true,low_image_confidence,CC BY-SA 4.0,SOPHEAP92,https://commons.wikimedia.org/wiki/File:Modified_motorcycle_01.jpg
+sen-monorom-coffee,Sen Monorom highland coffee plantation,Mondulkiri,Food,Q2530693,,0,true,missing_image,,,
+oddar-forest-road,Dângrêk escarpment viewpoint & reservoir,Oddar Meanchey,Nature,Q939398,,0,true,missing_image,,,
+prasat-ta-krabey,Prasat Ta Krabey forest sanctuary,Oddar Meanchey,Sights,Q1511068,,0,true,missing_image,,,
+stung-kbal-domrei-pailin,Bor Tang Su rapids & river pools,Pailin,Activities,Q506646,,0,true,missing_image,,,
+pailin-gem-market,Pailin central market & longan orchards,Pailin,Food,Q506646,,0.69,true,low_image_confidence,CC BY-SA 4.0,Wisebwoy,https://commons.wikimedia.org/wiki/File:Pailin-rough-ruby-sapphire.JPG
+bar-huy-mountain-view,Phnom Koi & Samlot forest corridor,Pailin,Nature,Q506646,,0,true,missing_image,,,
+wat-rattanak-sophon,Wat Rattanak Sophon Burmese-style monastery,Pailin,Sights,Q506646,,0,true,missing_image,,,
+bassac-lane,Bassac Lane evening alley,Phnom Penh,Food,,,0.67,true,low_image_confidence,CC BY-SA 4.0,Jwslubbock,https://commons.wikimedia.org/wiki/File:Cambodia_2011_monuments_27.jpg
+koh-dach,Koh Dach (Silk Island) ferry & cycle,Phnom Penh,Activities,,,0,true,missing_image,,,
+nokor-knong-colonial-prey-veng,Prey Veng old colonial quarter & market,Prey Veng,Food,Q934619,,0,true,missing_image,,,
+chhay-luk-waterfall-pursat,Chrok La Eang forest waterfall,Pursat,Nature,Q834464,,0.67,true,low_image_confidence,CC BY-SA 3.0,Graham Maclachlan,https://commons.wikimedia.org/wiki/File:Cambodia_2014_-_panoramio_(10).jpg
+bakan-pagoda-pursat,Wat Bakan ancient pagoda & Kleang Moeung shrine,Pursat,Sights,Q19752458,,0.67,true,low_image_confidence,CC BY-SA 3.0,Graham Maclachlan,https://commons.wikimedia.org/wiki/File:Cambodia_2014_-_panoramio_(12).jpg
+thala-barivat-preah-ko,Preah Ko & Thala Barivat pre-Angkorian ruins,Stung Treng,Sights,Q4929558,,0.67,true,low_image_confidence,CC BY-SA 4.0,Christian Pirkl,https://commons.wikimedia.org/wiki/File:Mekong_Cambodia_4260.jpg
+sopheak-mitt-waterfall,Preah Nimith (Sopheak Mitt) Mekong waterfall,Stung Treng,Nature,,,0.67,true,low_image_confidence,CC BY-SA 2.0,"Adam Jones from Kelowna, BC, Canada",https://commons.wikimedia.org/wiki/File:Countryside_outside_Stung_Treng_-_Cambodia_(48429007822).jpg
+veal-kriel-wetlands-svay-rieng,Kampong Trach & Romeas Haek rural wetlands,Svay Rieng,Nature,Q4929102,,0.67,true,low_image_confidence,CC BY-SA 3.0,Vanna 0885599228,"https://commons.wikimedia.org/wiki/File:Chres_Commune,_Cambodia_-_panoramio_(1).jpg"
+krol-ko-pagoda-svay-rieng,Wat Krol Ko riverside monastery,Svay Rieng,Sights,Q751864,,0.67,true,low_image_confidence,CC BY-SA 2.0,Clay Gilliland,https://commons.wikimedia.org/wiki/File:Cambodia_(12197816093).jpg
+prasat-neang-khmao-takeo,Prasat Neang Khmao tenth-century brick towers,Takeo,Sights,,,0,true,missing_image,,,
+banteay-prey-nokor,Banteay Prey Nokor (Preah Theat Teuk Chaa),Tboung Khmum,Sights,Q806972,,0.7,true,low_image_confidence,CC BY-SA 3.0,Kiensvay,https://commons.wikimedia.org/wiki/File:Kizuna_Bridge_(Kampong_Cham_-_Tboung_Khmum).jpg
+tboung-khmum-mekong,Kroch Chhmar Cham riverside villages,Tboung Khmum,Activities,Q4930636,,0,true,missing_image,,,
+haong-waterfall-tboung-khmum,Teuk Chhrav (Haong) forest waterfall,Tboung Khmum,Nature,Q15623578,,0,true,missing_image,,,

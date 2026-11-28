@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Clock3, DollarSign, MapPin, Plus, X } from 'lucide-react'
 import { CATEGORY_COLORS } from '../data/places'
 import { formatMoney } from '../data/money'
+import PlacesSlideshow from './PlacesSlideshow'
 
 export default function SlideOver({ place, open, isAdded, onClose, onAdd, lowData, currency }) {
   const panelRef = useRef(null)
@@ -79,12 +80,11 @@ export default function SlideOver({ place, open, isAdded, onClose, onAdd, lowDat
           </button>
         </div>
 
-        {place.image &&
-          (lowData ? (
-            <div className="details-image-deferred">Photo deferred in low-data mode</div>
-          ) : (
-            <img src={place.image} alt="" className="details-place-image rounded-[16px]" />
-          ))}
+        <PlacesSlideshow
+          variant="detail"
+          place={place}
+          lowData={lowData}
+        />
 
         <div className="details-tags" aria-label="Place tags">
           {place.tags?.map(tag => (

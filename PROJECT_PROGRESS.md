@@ -1,146 +1,72 @@
 # Cambodia Explorer Progress
 
-Updated: 2026-09-09
+Updated: 2026-11-27  
+Active branch: `feat/stage1-places-slideshow` (branched from `main` at `175fefb`)
 
 ## Product Direction
 
-Cambodia Explorer is a Cambodia trip planner with a map-first discovery experience, saved itineraries, transport planning, preparation checklists, and account-backed trip persistence.
+Cambodia Explorer is a Cambodia trip planner with a map-first discovery experience, verified place photography slideshow, tailored itinerary generation, saved/shareable trip pages, community suggestions, admin moderation, transport planning, and preparation checklists.
 
 The main product loop is:
 
-1. Explore places on the clustered Cambodia map.
-2. Filter by city and category.
-3. Open a place, inspect tags and details, and add it to the trip.
-4. Open the generated itinerary.
-5. Reorder cities into a route.
-6. Choose transport for each intercity leg.
-7. Review local transport, preparation checklists, distances, and day plans.
-8. Save the trip to an account and reopen it later.
+1. Explore all 25 provinces via the clustered Cambodia map, list view, or verified places slideshow.
+2. Filter by province, category, vibes, dietary tags, community picks, or text search.
+3. Open a place slide-over to inspect details, attribution, and tips, and add it to the trip — or run the 5-step **Plan My Trip** wizard.
+4. Review the generated itinerary: reorder cities, choose intercity transport legs, adjust currency (`USD`, `KHR`, `EUR`, `GBP`) and party size, and check off preparation items.
+5. Save the trip to an account (or local guest storage), revisit it at `/trip/:id`, export/print it, or enable a read-only `/shared/:token` link.
 
-## Completed
+## Completed Milestones
 
-### Map and Discovery
+### Stage 1: Seeded Places Catalog & Verified Slideshow (Nov 18–27, 2026)
 
-- Replaced the placeholder map with React Leaflet.
-- Added clustered markers with `react-leaflet-cluster`.
-- Added custom SVG category marker icons for Sights, Food, Nature, and Activities.
-- Added Cambodia map bounds and minimum zoom.
-- Added a muted, warm-filtered OpenStreetMap basemap.
-- Added a persistent category legend.
-- Added city tabs that fly the map to the selected city.
-- Expanded the catalog to 115 places across all 25 Cambodian province-level units, plus Koh Rong as an island destination.
-- Added 16 province destinations and 48 map-ready pins with coordinates, categories, costs, durations, descriptions, tips, tags, and images.
-- Added province coverage based on the Tourism of Cambodia province guide and cross-checked against the current 25-unit administrative list.
-- Added place tags such as `historical`, `local-go-to`, `viral`, `hidden`, `nature`, `culture`, and `ethical-wildlife`.
-- Added tags to place cards and detail panels.
+- Expanded the catalog to **197 places across all 25 provinces** (`scripts/province-catalog.cjs`, `scripts/province-catalog-rest.cjs`, `src/data/seededPlaces.json`, `src/data/catalogSummary.json`).
+- Built the open-data seeding pipeline (`scripts/seed-places.cjs`) integrating Wikidata, Wikipedia, Wikivoyage, Overpass/OSM, and Wikimedia Commons with local WebP generation (`1600px` full + `400px` thumb), license/resolution filtering, and `data/review-report.csv` output.
+- Added curated `commonsFile` override support and expanded `BANNED_IMAGE_PATTERN` in `scripts/seed-places.cjs`; added 9 verified CC/PD Wikimedia Commons overrides (7 resolving flagged places in `review-report.csv` and 2 replacing mismatched Kampong Chhnang images) and fixed the `Teuk Chhrav (Haong)` name typo.
+- Added the SQLite `places` table with auto-hydration from `src/data/seededPlaces.json` (`server/db.cjs`) and REST endpoints `GET /api/places` and `GET /api/places/slideshow` (`server/places.cjs`, `server/places.test.js`).
+- Added `PlacesSlideshow` (`src/components/PlacesSlideshow.jsx`, `PlacesSlideshow.test.jsx`) with province/category filtering, all-provinces toggle, 5s auto-advance, `prefers-reduced-motion` and low-data support, keyboard/swipe controls, next-image preloading, and Wikimedia attribution credits.
+- Repaired local `.git` packfiles/refs/index from `origin/main` (`175fefb`), restored all 9 missing `src/` files, and restored 318 WebP images from `dist/images/places/` to `public/images/places/`.
 
-### Accounts and Saved Trips
+### Tailored Trip Wizard, Dedicated Trip Pages & Sharing (Nov 1, 2026)
 
-- Added Express backend in `server/index.cjs`.
-- Added SQLite database setup in `server/db.cjs`.
-- Added bcrypt password hashing.
-- Added HTTP-only cookie sessions.
-- Added registration, login, logout, and current-user endpoints.
-- Added multiple saved trips per user.
-- Saved trips contain name, place IDs, trip days, and budget tier.
-- Added account drawer in `src/components/AccountPanel.jsx`.
-- Added API client in `src/lib/api.js`.
-- Added Vite `/api` development proxy.
-- Added `npm run server` and `npm run dev:full` scripts.
-- Local SQLite files are ignored through `.gitignore`.
+- Added the 5-step **Plan My Trip** wizard (`src/components/PlanMyTripModal.jsx`) and itinerary generator (`src/lib/tripGenerator.js`, `src/lib/tripGenerator.test.js`) with geographic city ordering, per-place rationale, and automatic rest days (every 5th day and after >5h transfers).
+- Added step progress indicator (`src/components/FlowStepper.jsx`).
+- Added dedicated `/trip/:id` and read-only `/shared/:token` pages (`src/components/TripPage.jsx`) with rename, delete, share-link toggle, plain-text copy/download, and print (`src/lib/tripPlanFormat.js`).
+- Persisted `selected_transport`, `checked_prep_ids`, `checked_place_ids`, `currency`, `party_size`, `place_reasons`, `share_token`, and `share_enabled` in SQLite (`server/db.cjs`, `server/index.cjs`, `server/trips.test.js`).
+- Added shared budget calculation helpers (`src/lib/tripBudget.js`, `src/lib/tripBudget.test.js`).
 
-### Preparation and Transport
+### Community Suggestions, Notifications & Admin Dashboard (Oct 19–29, 2026)
 
-- Added general Cambodia preparation checklist.
-- Added location-specific preparation checklists for all supported regions.
-- Added interactive checklist items inside the generated itinerary.
-- Added intercity transport data with multiple options per route.
-- Added local transport options for every supported region.
-- Added approximate time, cost, and practical notes for transport choices.
-- Added editable city ordering in the generated itinerary.
-- Added selectable transport per intercity route leg.
-- Added live approximate transport total.
-- Added geographic route preview map with city labels and an approximate route line.
-- Added scroll and Leaflet size fixes for route reordering.
+- Added Mekong Morning design system & UI redesign (`src/styles.css`, header, map, right panel).
+- Added destination search, vibe/dietary filters, and community-only toggle (`src/components/DestinationFilters.jsx`, `src/data/filterOptions.json`).
+- Added community place suggestions with photo uploads, duplicate proximity checks (`src/lib/geo.js`, `server/geo.cjs`), likes (`server/suggestions.cjs`, `server/suggestions.test.js`), and user notifications (`server/notifications.cjs`).
+- Added role-based `/admin` portal (`src/components/AdminDashboard.jsx`, `server/admin.cjs`, `server/admin.test.js`) with suggestion moderation, user management, trip inspection, `admin_audit_log`, and `npm run make-admin` CLI (`server/grant-admin.cjs`).
+- Added `helmet` CSP headers, `express-rate-limit` on auth routes, and timing-safe login checks in `server/index.cjs`.
 
-## Main Files
+### Core Map, Accounts, Transport & Checklists (Sep 2026)
 
-- `src/App.jsx`: main application state and composition.
-- `src/data/places.js`: cities, place catalog, categories, and starter routes.
-- `src/data/provincePlaces.js`: additional province destinations and place pins.
-- `src/data/checklists.js`: general and location-specific preparation items.
-- `src/data/transport.js`: intercity and local transportation options.
-- `src/components/MapView.jsx`: Leaflet map and marker clustering.
-- `src/components/GeneratePlanModal.jsx`: route planner, transport selector, preparation checklist, and day plan.
-- `src/components/AccountPanel.jsx`: account and saved-trip UI.
-- `src/components/ItineraryBar.jsx`: current trip drawer and budget controls.
-- `src/components/SlideOver.jsx`: place detail drawer.
-- `src/lib/api.js`: frontend API wrapper.
-- `server/index.cjs`: Express API and authentication/trip routes.
-- `server/db.cjs`: SQLite schema and database initialization.
-- `README.md`: setup and architecture notes.
+- React Leaflet clustered map with custom SVG category pins, Cambodia bounds, muted warm OSM basemap, and persistent legend (`src/components/MapView.jsx`).
+- Express + SQLite (`better-sqlite3`) auth with bcrypt hashing and SHA-256 hashed HTTP-only cookie sessions (`server/index.cjs`, `server/db.cjs`, `src/components/AccountPanel.jsx`).
+- Intercity & local transport data (`src/data/transport.js`), general & regional prep checklists (`src/data/checklists.js`), slide-over detail drawer (`src/components/SlideOver.jsx`), sticky itinerary bar (`src/components/ItineraryBar.jsx`), and route preview map (`src/components/GeneratePlanModal.jsx`).
 
-## Run Locally
+## Pending Local Actions (Requires Node.js)
 
-```bash
-npm install
-npm run dev:full
-```
+Node.js is not currently installed on this machine, so the following verification & asset steps should be run once Node.js is available:
 
-Open `http://127.0.0.1:5173`.
+1. **Regenerate remaining place images & apply new Commons overrides:**
+   ```bash
+   npm run seed:places
+   ```
+   This will regenerate the 47 places still missing a full or thumb `.webp` in `public/images/places/` (318 of 358 restored from `dist/`), download the 9 newly curated Wikimedia Commons images, drop the `review-report.csv` count from 18 down to 11, and resync `data/cambodia-explorer.sqlite`, `src/data/seededPlaces.json`, `src/data/catalogSummary.json`, and `data/review-report.csv`.
+2. **Run tests & production build:**
+   ```bash
+   npx vitest run
+   npm run build
+   ```
+3. **Commit `feat/stage1-places-slideshow`** after tests and build pass.
 
-The API runs at `http://127.0.0.1:8787`.
+## Current Limitations & Remaining Work
 
-Useful checks:
-
-```bash
-npm run build
-npm run server
-```
-
-## Validation Already Completed
-
-- Production frontend build passes.
-- Backend starts successfully on Windows.
-- Account registration works.
-- Cookie session authentication works.
-- Multi-place trip creation and retrieval work.
-- Browser account creation flow works.
-- Expanded map clustering works with the larger catalog.
-- City filtering and map fly-to work.
-- General and location-specific checklist groups render.
-- Intercity and local transport sections render.
-- Transport selections update the approximate budget.
-- Route city reordering updates the day plan.
-- Route preview map renders loaded Leaflet tiles.
-- Modal internal scroll remains stable when reordering a visible route arrow.
-
-## Current Limitations
-
-- Selected transport modes are currently session-level and are not persisted in saved trips.
-- Checklist completion state is currently session-level and is not persisted in saved trips.
-- Transport prices and times are curated approximations, not live operator data.
-- The route preview line connects city coordinates; it is not turn-by-turn road routing.
-- Google Maps links, search, shareable trip URLs, distance-aware day plans, export, and print are not yet implemented.
-- OSM tiles are used instead of a fully custom vector basemap.
-- Account production hardening is still needed: rate limiting, email verification, password reset, HTTPS deployment, backups, and managed database migration.
-- The local SQLite database is intentionally ignored by git.
-
-## Recommended Next Work
-
-1. Persist selected transport choices and checklist completion state in saved trips.
-2. Add search across place name, city, description, and tags.
-3. Add Google Maps and directions links to place cards and detail views.
-4. Add shareable trip URLs with place IDs, days, tier, route order, and transport choices.
-5. Add haversine distances between consecutive day-plan stops.
-6. Add download-as-text and print itinerary actions.
-7. Add account password reset, rate limiting, and production session configuration.
-8. Replace curated transport estimates with a data refresh strategy or routing provider when the product needs live accuracy.
-
-## Important Product Decisions
-
-- Keep route planning inside the generated itinerary because that is where users already commit to a trip.
-- Keep local transportation as reference options, while intercity transportation is selectable and budgeted.
-- Keep Google Maps as outbound links unless a real Places or routing integration is needed.
-- If adding Google APIs later, keep keys server-side behind a backend proxy.
-- Leaflet remains the lower-risk MVP choice. MapLibre becomes worthwhile when fully custom vector styling or richer geospatial layers become a roadmap priority.
+- **11 places remain `needs_review`** (no authentic, high-res CC-licensed Wikimedia Commons landscape photo available yet): `kăng-va-reservoir`, `prasat-kuhak-nokor`, `phnom-chhngok-cave`, `wat-roka-kandal`, `prasat-ta-krabey`, `bassac-lane`, `koh-dach`, `prasat-neang-khmao-takeo`, `banteay-prey-nokor`, `tboung-khmum-mekong`, and `haong-waterfall-tboung-khmum` (plus `veal-kriel-wetlands-svay-rieng` after rejecting the mismatched file).
+- Transport prices and travel times are curated approximations rather than live operator schedules, and the route preview line connects city coordinates rather than turn-by-turn roads.
+- Outbound Google Maps / directions links and haversine stop-to-stop distances inside day plans are not yet implemented.
+- Production hardening still needed before public deployment: email verification, password reset, HTTPS/CORS deployment config, automated backups, and managed database migration.

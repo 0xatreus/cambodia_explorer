@@ -12,6 +12,7 @@ const CATEGORY_ICONS = {
 
 export default function ItineraryBar({
   items,
+  selectedTransport,
   onRemove,
   onClear,
   onOpenPlan,
@@ -30,8 +31,8 @@ export default function ItineraryBar({
   hiddenOnStarterRoutes = false,
 }) {
   const { activityCost, transportCost, daily, total, groupTotal } = useMemo(
-    () => calculateTripTotal({ items, tier, days, partySize }),
-    [items, tier, days, partySize]
+    () => calculateTripTotal({ items, tier, days, partySize, selectedTransport }),
+    [items, tier, days, partySize, selectedTransport]
   )
   const totalDisplay = formatMoney(groupTotal, currency)
 
