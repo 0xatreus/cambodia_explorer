@@ -1,6 +1,6 @@
 import { Activity, ArrowUpRight, ChevronDown, ChevronUp, Landmark, Share2, Sparkles, Trash2, Trees, UtensilsCrossed, X } from 'lucide-react'
 import { useMemo } from 'react'
-import { CURRENCIES, formatMoney } from '../data/money'
+import { CURRENCIES, formatMoney, PRICE_FRESHNESS_NOTE } from '../data/money'
 import { calculateTripTotal } from '../lib/tripBudget'
 
 const CATEGORY_ICONS = {
@@ -20,6 +20,8 @@ export default function ItineraryBar({
   onExport,
   days,
   onChangeDays,
+  startDate = '',
+  onChangeStartDate,
   tier,
   onChangeTier,
   currency,
@@ -153,6 +155,18 @@ export default function ItineraryBar({
                 ))}
               </select>
             </label>
+
+            {onChangeStartDate && (
+              <label className="budget-select budget-select--wide">
+                Start date (optional)
+                <input
+                  type="date"
+                  value={startDate || ''}
+                  onChange={event => onChangeStartDate(event.target.value || '')}
+                  className="budget-date-input"
+                />
+              </label>
+            )}
           </div>
 
           <div className="budget-summary">
@@ -176,7 +190,7 @@ export default function ItineraryBar({
               <span>Per person</span>
               <b>{formatMoney(total, currency)}</b>
             </p>
-            <small>Daily basics are estimates. Place prices are shown as estimates until confirmed locally.</small>
+            <small>{PRICE_FRESHNESS_NOTE}. Daily basics and place prices are estimates until confirmed locally.</small>
           </div>
 
           <div className="trip-actions">
@@ -188,7 +202,7 @@ export default function ItineraryBar({
                 onOpenPlan()
               }}
             >
-              Generate plan <ArrowUpRight size={17} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+              Review plan <ArrowUpRight size={17} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
             </button>
             <button type="button" onClick={onShare}>
               <Share2 size={16} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> Share trip
@@ -261,9 +275,9 @@ export default function ItineraryBar({
             type="button"
             className="trip-bar__generate-btn"
             onClick={onOpenPlan}
-            aria-label="Generate plan"
+            aria-label="Review plan"
           >
-            <span>Generate plan</span>
+            <span>Review plan</span>
             <ArrowUpRight size={17} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
           </button>
         </div>

@@ -209,6 +209,8 @@ export function generateTripFromPreferences(preferences = {}, catalog = PLACES) 
   const singleCityOnly = Boolean(preferences.singleCityOnly) || days <= 2
   const maxCostPerPlace =
     preferences.maxCostPerPlace != null ? Number(preferences.maxCostPerPlace) : null
+  // Soft preference: places the traveller already has are ranked after fresh alternatives (used by "Shuffle stops").
+  const excludeIds = new Set(Array.isArray(preferences.excludeIds) ? preferences.excludeIds : [])
 
   const scored = catalog
     .map(place => {
@@ -262,7 +264,12 @@ export function generateTripFromPreferences(preferences = {}, catalog = PLACES) 
     byCity.get(city).push(entry)
   }
   for (const entries of byCity.values()) {
-    entries.sort((a, b) => b.score - a.score || a.place.cost - b.place.cost)
+    entries.sort(
+      (a, b) =>
+        Number(excludeIds.has(a.place.id)) - Number(excludeIds.has(b.place.id)) ||
+        b.score - a.score ||
+        a.place.cost - b.place.cost
+    )
   }
 
   const targetCityCount = singleCityOnly
@@ -277,7 +284,8 @@ export function generateTripFromPreferences(preferences = {}, catalog = PLACES) 
 
   const startCoords = CITY_MAP.get(startCity)?.coords
   const rankedCities = [...byCity.entries()].map(([city, entries]) => {
-    const topScore = entries.slice(0, 4).reduce((sum, item) => sum + item.score, 0)
+    // Rank cities on raw scores so shuffling stops never changes which cities are chosen.
+    const topScore = [...entries].sort((a, b) => b.score - a.score).slice(0, 4).reduce((sum, item) => sum + item.score, 0)
     const matchCount = entries.filter(item => item.matchedInterests.length > 0).length
     const cityCoords = CITY_MAP.get(city)?.coords
     const kmFromStart =
@@ -459,6 +467,6 @@ export function generateTripFromPreferences(preferences = {}, catalog = PLACES) 
     dayPlan,
     placeReasons,
     cities: [...new Set(orderedItems.map(item => item.city))],
-    preferences: { days, tier, pace, interests, companions, startCity },
+    preferences: { days, tier, pace, interests, companions, startCity, singleCityOnly: Boolean(preferences.singleCityOnly) },
   }
 }

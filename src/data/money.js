@@ -1,3 +1,6 @@
+export const PRICE_LAST_CHECKED = 'Nov 2026'
+export const PRICE_FRESHNESS_NOTE = `Est. · checked ${PRICE_LAST_CHECKED}`
+
 export const CURRENCIES = {
   USD: { label: 'USD', symbol: '$', rate: 1 },
   KHR: { label: 'KHR', symbol: '៛', rate: 4100 },

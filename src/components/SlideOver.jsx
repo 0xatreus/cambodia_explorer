@@ -1,15 +1,32 @@
-import { useEffect, useRef } from 'react'
-import { Clock3, DollarSign, MapPin, Plus, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Car, Clock3, Compass, DollarSign, ExternalLink, MapPin, Plus, Sun, X } from 'lucide-react'
 import { CATEGORY_COLORS } from '../data/places'
-import { formatMoney } from '../data/money'
+import { formatMoney, PRICE_FRESHNESS_NOTE } from '../data/money'
+import { getPlaceInsights, googleMapsUrl } from '../data/travelInfo'
 import PlacesSlideshow from './PlacesSlideshow'
+import DriverCardModal from './DriverCardModal'
 
-export default function SlideOver({ place, open, isAdded, onClose, onAdd, lowData, currency }) {
+export default function SlideOver({
+  place,
+  open,
+  isAdded,
+  onClose,
+  onAdd,
+  onAddAndNext,
+  hasNextPlace = false,
+  lowData,
+  currency,
+}) {
   const panelRef = useRef(null)
   const lastFocusedRef = useRef(null)
+  const [driverOpen, setDriverOpen] = useState(false)
 
   useEffect(() => {
-    if (!open) return undefined
+    setDriverOpen(false)
+  }, [place?.id, open])
+
+  useEffect(() => {
+    if (!open || driverOpen) return undefined
     lastFocusedRef.current = document.activeElement
     document.body.style.overflow = 'hidden'
 
@@ -40,9 +57,10 @@ export default function SlideOver({ place, open, isAdded, onClose, onAdd, lowDat
       document.body.style.overflow = ''
       lastFocusedRef.current?.focus?.()
     }
-  }, [open, onClose])
+  }, [open, driverOpen, onClose])
 
   if (!open || !place) return null
+  const insights = getPlaceInsights(place)
 
   return (
     <div
@@ -104,7 +122,7 @@ export default function SlideOver({ place, open, isAdded, onClose, onAdd, lowDat
           {place.description}
         </p>
 
-        <dl className="mt-6 grid grid-cols-2 gap-3">
+        <dl className="mt-5 grid grid-cols-2 gap-3">
           <div className="rounded-[16px] border border-[#E39A2D]/40 bg-[#FFF3DC] p-4">
             <dt className="flex items-center gap-2 text-xs font-semibold text-[#4F6358]">
               <DollarSign aria-hidden="true" size={16} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
@@ -113,6 +131,7 @@ export default function SlideOver({ place, open, isAdded, onClose, onAdd, lowDat
             <dd className="mt-1 font-display text-xl font-bold text-[#17302A]">
               {formatMoney(place.cost, currency)}
             </dd>
+            <dd className="mt-0.5 text-[11px] text-[#4F6358]">{PRICE_FRESHNESS_NOTE}</dd>
           </div>
           <div className="rounded-[16px] border border-[#DCE4DA] bg-[#F2F5EF] p-4">
             <dt className="flex items-center gap-2 text-xs font-semibold text-[#4F6358]">
@@ -123,7 +142,22 @@ export default function SlideOver({ place, open, isAdded, onClose, onAdd, lowDat
           </div>
         </dl>
 
-        <section className="mt-5 rounded-[16px] border border-[#DCE4DA] bg-[#F2F5EF] p-4" aria-labelledby="tip-heading">
+        <section className="mt-4 rounded-[16px] border border-[#DCE4DA] bg-white p-4 space-y-3" aria-label="Practical visitor details">
+          <div className="flex items-start gap-2.5 text-xs text-[#4F6358]">
+            <Sun size={15} className="mt-0.5 shrink-0 text-[#E39A2D]" aria-hidden="true" />
+            <p><strong className="text-[#17302A]">Best time:</strong> {place.bestTime || insights.bestTime}</p>
+          </div>
+          <div className="flex items-start gap-2.5 text-xs text-[#4F6358]">
+            <Clock3 size={15} className="mt-0.5 shrink-0 text-[#2F6B55]" aria-hidden="true" />
+            <p><strong className="text-[#17302A]">Hours:</strong> {place.openingHours || insights.typicalHours}</p>
+          </div>
+          <div className="flex items-start gap-2.5 text-xs text-[#4F6358]">
+            <Compass size={15} className="mt-0.5 shrink-0 text-[#2F6B55]" aria-hidden="true" />
+            <p><strong className="text-[#17302A]">Getting there:</strong> {place.gettingThere || insights.gettingThere}</p>
+          </div>
+        </section>
+
+        <section className="mt-4 rounded-[16px] border border-[#DCE4DA] bg-[#F2F5EF] p-4" aria-labelledby="tip-heading">
           <h3 id="tip-heading" className="flex items-center gap-2 font-display text-sm font-bold text-[#17302A]">
             <MapPin aria-hidden="true" size={16} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="text-[#2F6B55]" />
             Local tip
@@ -138,16 +172,47 @@ export default function SlideOver({ place, open, isAdded, onClose, onAdd, lowDat
           </section>
         )}
 
-        <button
-          type="button"
-          disabled={isAdded}
-          onClick={() => onAdd(place)}
-          className="mt-6 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#1F4D3A] px-5 font-bold text-[#F8FAF6] hover:bg-[#0F2F23] disabled:cursor-not-allowed disabled:bg-[#DCE4DA] disabled:text-[#4F6358] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2A33A] focus-visible:ring-offset-2 transition-colors"
-        >
-          <Plus aria-hidden="true" size={18} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-          {isAdded ? 'Already in itinerary' : 'Add to itinerary'}
-        </button>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <a
+            href={googleMapsUrl(place)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="suggest-secondary justify-center"
+          >
+            <ExternalLink size={14} aria-hidden="true" /> Open in Maps
+          </a>
+          <button
+            type="button"
+            className="suggest-secondary justify-center"
+            onClick={() => setDriverOpen(true)}
+          >
+            <Car size={14} aria-hidden="true" /> Show to driver
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-2">
+          <button
+            type="button"
+            disabled={isAdded}
+            onClick={() => onAdd(place)}
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#1F4D3A] px-5 font-bold text-[#F8FAF6] hover:bg-[#0F2F23] disabled:cursor-not-allowed disabled:bg-[#DCE4DA] disabled:text-[#4F6358] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2A33A] focus-visible:ring-offset-2 transition-colors"
+          >
+            <Plus aria-hidden="true" size={18} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+            {isAdded ? 'Already in itinerary' : 'Add to itinerary'}
+          </button>
+          {onAddAndNext && hasNextPlace && (
+            <button
+              type="button"
+              onClick={() => onAddAndNext(place)}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-[#1F4D3A] bg-white px-5 text-sm font-bold text-[#1F4D3A] hover:bg-[#E7EDD4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2A33A] transition-colors"
+            >
+              {isAdded ? 'See next place' : 'Add and see next place'}
+              <ArrowRight aria-hidden="true" size={16} />
+            </button>
+          )}
+        </div>
       </aside>
+      {driverOpen && <DriverCardModal place={place} onClose={() => setDriverOpen(false)} />}
     </div>
   )
 }

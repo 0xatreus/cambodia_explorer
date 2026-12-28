@@ -219,7 +219,15 @@ function OverviewSection({ overview, onReload, onJumpToSuggestions }) {
   }, [onReload])
 
   if (!overview) return <p className="admin-loading" role="status">Loading overview…</p>
-  const { counts, signupsByDay, mostSavedPlaces, mostSuggestedProvinces } = overview
+  const { counts, signupsByDay, mostSavedPlaces, mostSuggestedProvinces, funnelLast30Days = [] } = overview
+  const funnelLabels = {
+    explore_filter: 'Filtered explore',
+    place_added: 'Added a place',
+    plan_reviewed: 'Reviewed plan',
+    trip_saved: 'Saved trip',
+    trip_shared: 'Shared trip',
+  }
+  const maxFunnel = Math.max(1, ...funnelLast30Days.map(step => step.count))
 
   return (
     <div className="admin-section">
@@ -290,6 +298,27 @@ function OverviewSection({ overview, onReload, onJumpToSuggestions }) {
                 <li key={item.day}>
                   <span>{item.day}</span>
                   <em>{item.count} {item.count === 1 ? 'signup' : 'signups'}</em>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="admin-card">
+          <h3>Trip funnel (last 30 days, anonymous)</h3>
+          {funnelLast30Days.every(step => step.count === 0) ? (
+            <p className="suggest-empty">No funnel events recorded yet (DNT/GPC browsers opt out).</p>
+          ) : (
+            <ul className="admin-funnel-list">
+              {funnelLast30Days.map(step => (
+                <li key={step.event}>
+                  <div className="admin-funnel-row">
+                    <span>{funnelLabels[step.event] || step.event}</span>
+                    <em>{step.count}</em>
+                  </div>
+                  <div className="admin-funnel-bar">
+                    <i style={{ width: `${Math.round((step.count / maxFunnel) * 100)}%` }} />
+                  </div>
                 </li>
               ))}
             </ul>

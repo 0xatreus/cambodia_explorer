@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, Clock3, Plus, RefreshCw, Save, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, Check, CheckCircle2, ChevronDown, Save, Shuffle, Sparkles, X } from 'lucide-react'
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import { GENERAL_CHECKLIST, LOCATION_CHECKLISTS } from '../data/checklists'
 import { getTransportOptions, LOCAL_TRANSPORT } from '../data/transport'
 import { CITIES, PLACES } from '../data/places'
-import { formatMoney } from '../data/money'
+import { formatMoney, PRICE_FRESHNESS_NOTE } from '../data/money'
 import { calculateTransportCost } from '../lib/tripBudget'
-import { buildDays } from '../lib/tripPlanFormat'
+import DayPlanSection from './DayPlanSection'
 
 export default function GeneratePlanModal({
   open,
@@ -24,10 +24,17 @@ export default function GeneratePlanModal({
   onRemovePlace,
   onAddPlace,
   onReopenWizard,
+  onRegenerate,
+  asPage = false,
   onSaveAndView,
   isSaving = false,
   tripName = 'My Cambodia trip',
   onChangeTripName,
+  startDate = '',
+  onChangeStartDate,
+  dayAssignments: externalDayAssignments,
+  onChangeDayAssignments,
+  onNotify,
   onClose,
   onReorder,
   allPlaces = PLACES,
@@ -38,14 +45,43 @@ export default function GeneratePlanModal({
   const previousFocusRef = useRef(null)
   const [internalCheckedPrepIds, setInternalCheckedPrepIds] = useState(new Set())
   const [internalCheckedPlaceIds, setInternalCheckedPlaceIds] = useState(new Set())
+  const [internalStartDate, setInternalStartDate] = useState(startDate)
+  const [internalDayAssignments, setInternalDayAssignments] = useState({})
   const [orderedItems, setOrderedItems] = useState(items)
   const [expandedGroupIds, setExpandedGroupIds] = useState(() => new Set(['general']))
   const [internalSelectedTransport, setInternalSelectedTransport] = useState({})
-  const [addingForCity, setAddingForCity] = useState(null)
 
   const selectedTransport = externalSelectedTransport ?? internalSelectedTransport
   const checkedPrepIds = externalCheckedPrepIds ?? internalCheckedPrepIds
   const checkedPlaceIds = externalCheckedPlaceIds ?? internalCheckedPlaceIds
+  const activeStartDate = onChangeStartDate ? startDate : internalStartDate
+  const dayAssignments = externalDayAssignments ?? internalDayAssignments
+
+  const updateStartDate = nextDate => {
+    setInternalStartDate(nextDate)
+    onChangeStartDate?.(nextDate)
+  }
+
+  const movePlaceToDay = (placeId, targetDay, currentDayPlans) => {
+    // Snapshot current day layout on the first manual move so untouched stops stay where the user saw them.
+    const next = { ...dayAssignments }
+    if (Object.keys(next).length === 0) {
+      currentDayPlans.forEach((day, idx) => {
+        day.places.forEach(place => {
+          next[place.id] = idx + 1
+        })
+      })
+    }
+    next[placeId] = targetDay
+    setInternalDayAssignments(next)
+    onChangeDayAssignments?.(next)
+  }
+
+  const resetDayAssignments = () => {
+    setInternalDayAssignments({})
+    onChangeDayAssignments?.({})
+    onNotify?.('Days auto-scheduled.')
+  }
 
   const updateTransportSelection = (from, to, index) => {
     setInternalSelectedTransport(current => {
@@ -167,17 +203,29 @@ export default function GeneratePlanModal({
     const sameCategory = candidates.filter(candidate => candidate.category === place.category)
     const replacement = (sameCategory.length ? sameCategory : candidates)[0]
     const nextItems = orderedItems.map(item => (item.id === place.id ? replacement : item))
+    if (dayAssignments[place.id]) {
+      const nextAssignments = { ...dayAssignments, [replacement.id]: dayAssignments[place.id] }
+      delete nextAssignments[place.id]
+      setInternalDayAssignments(nextAssignments)
+      onChangeDayAssignments?.(nextAssignments)
+    }
     setOrderedItems(nextItems)
     onSwapPlace ? onSwapPlace(place.id, replacement) : onReorder?.(nextItems)
   }
 
   const handleRemove = placeId => {
     const nextItems = orderedItems.filter(item => item.id !== placeId)
+    if (dayAssignments[placeId]) {
+      const nextAssignments = { ...dayAssignments }
+      delete nextAssignments[placeId]
+      setInternalDayAssignments(nextAssignments)
+      onChangeDayAssignments?.(nextAssignments)
+    }
     setOrderedItems(nextItems)
     onRemovePlace ? onRemovePlace(placeId) : onReorder?.(nextItems)
   }
 
-  const handleAdd = newPlace => {
+  const handleAdd = (newPlace, dayNum) => {
     const lastIndexInCity = orderedItems.reduce(
       (acc, item, idx) => (item.city === newPlace.city ? idx : acc),
       -1
@@ -188,8 +236,12 @@ export default function GeneratePlanModal({
     } else {
       nextItems.push(newPlace)
     }
+    if (dayNum && Object.keys(dayAssignments).length > 0) {
+      const nextAssignments = { ...dayAssignments, [newPlace.id]: dayNum }
+      setInternalDayAssignments(nextAssignments)
+      onChangeDayAssignments?.(nextAssignments)
+    }
     setOrderedItems(nextItems)
-    setAddingForCity(null)
     onAddPlace ? onAddPlace(newPlace, nextItems) : onReorder?.(nextItems)
   }
 
@@ -218,7 +270,8 @@ export default function GeneratePlanModal({
   }
 
   useEffect(() => {
-    if (!open) return undefined
+    // Page mode is a normal route: no scroll lock, focus trap or Escape-to-close.
+    if (!open || asPage) return undefined
     previousFocusRef.current = document.activeElement
     document.body.style.overflow = 'hidden'
     const timer = window.setTimeout(() => panelRef.current?.querySelector('button, input')?.focus(), 0)
@@ -247,22 +300,19 @@ export default function GeneratePlanModal({
       document.body.style.overflow = ''
       previousFocusRef.current?.focus?.()
     }
-  }, [open, onClose])
+  }, [open, asPage, onClose])
 
   if (!open) return null
 
-  return (
-    <div
-      ref={overlayRef}
-      className="itinerary-modal-overlay fixed inset-0 z-[1200] overflow-y-auto bg-[#17302A]/50 p-3 sm:p-6"
-      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
-    >
+  const panel = (
       <section
         ref={panelRef}
-        role="dialog"
-        aria-modal="true"
+        role={asPage ? undefined : 'dialog'}
+        aria-modal={asPage ? undefined : 'true'}
         aria-labelledby="checklist-title"
-        className="mx-auto my-4 max-w-4xl rounded-[20px] bg-[#F8FAF6] p-5 shadow-2xl sm:my-8 sm:p-8 border border-[#DCE4DA]"
+        className={asPage
+          ? 'mx-auto max-w-4xl rounded-[20px] bg-[#F8FAF6] p-5 shadow-sm sm:p-8 border border-[#DCE4DA]'
+          : 'mx-auto my-4 max-w-4xl rounded-[20px] bg-[#F8FAF6] p-5 shadow-2xl sm:my-8 sm:p-8 border border-[#DCE4DA]'}
       >
         <div className="flex items-start justify-between gap-5">
           <div>
@@ -281,14 +331,30 @@ export default function GeneratePlanModal({
                 <Sparkles size={15} aria-hidden="true" /> Adjust preferences
               </button>
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="grid min-h-[44px] min-w-[44px] place-items-center rounded-full border border-[#DCE4DA] bg-white text-[#17302A] hover:border-[#1F4D3A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2A33A]"
-              aria-label="Close generated checklist"
-            >
-              <X aria-hidden="true" size={20} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-            </button>
+            {onRegenerate && (
+              <button
+                type="button"
+                onClick={onRegenerate}
+                className="suggest-secondary"
+                title="Rebuild with the same answers, favouring places you haven't got yet"
+              >
+                <Shuffle size={15} aria-hidden="true" /> Shuffle stops
+              </button>
+            )}
+            {asPage ? (
+              <button type="button" onClick={onClose} className="suggest-secondary">
+                <ArrowLeft size={15} aria-hidden="true" /> Back to explore
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                className="grid min-h-[44px] min-w-[44px] place-items-center rounded-full border border-[#DCE4DA] bg-white text-[#17302A] hover:border-[#1F4D3A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2A33A]"
+                aria-label="Close generated checklist"
+              >
+                <X aria-hidden="true" size={20} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -296,11 +362,112 @@ export default function GeneratePlanModal({
           <div className="mt-8 rounded-[18px] border border-dashed border-[#C9D3C8] bg-white p-8 text-center">
             <h3 className="font-display text-lg font-bold text-[#17302A]">No places selected yet</h3>
             <p className="mt-2 text-[#4F6358] text-sm">
-              Close this window, add some places to your trip, then generate your checklist.
+              {asPage
+                ? 'Add a few places from the map, or let us draft a trip for you.'
+                : 'Close this window, add some places to your trip, then generate your checklist.'}
             </p>
+            {asPage && (
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <button type="button" className="suggest-primary" onClick={onClose}>
+                  Browse places
+                </button>
+                {onReopenWizard && (
+                  <button type="button" className="suggest-secondary" onClick={onReopenWizard}>
+                    <Sparkles size={15} aria-hidden="true" /> Plan my trip for me
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <>
+            <DayPlanSection
+              items={orderedItems}
+              tripDays={tripDays}
+              currency={currency}
+              tripName={tripName}
+              startDate={activeStartDate}
+              onChangeStartDate={updateStartDate}
+              dayAssignments={dayAssignments}
+              onMovePlaceToDay={movePlaceToDay}
+              onResetDayAssignments={resetDayAssignments}
+              checkedPlaceIds={checkedPlaceIds}
+              onTogglePlace={togglePlaceItem}
+              placeReasons={placeReasons}
+              idPrefix="plan"
+              allPlaces={allPlaces}
+              onSwap={(onSwapPlace || onRemovePlace || onReorder) ? handleSwap : undefined}
+              onRemove={(onSwapPlace || onRemovePlace || onReorder) ? handleRemove : undefined}
+              onAdd={handleAdd}
+              onNotify={onNotify}
+            />
+
+            <section className="transport-section" aria-labelledby="transport-title">
+              <div className="transport-section__heading">
+                <div>
+                  <p className="prep-kicker">Choose your shape</p>
+                  <h3 id="transport-title">Your route</h3>
+                </div>
+                <span>{formatMoney(selectedTransportCost, currency)} est. transport</span>
+              </div>
+              <p className="transport-disclaimer">
+                {PRICE_FRESHNESS_NOTE}. Your route follows the order of cities in your saved stops. Move a city up or down, then choose how you want to travel between each leg.
+              </p>
+              <div className="route-rail" aria-label="Selected city route">
+                {locations.map((city, index) => (
+                  <div className="route-stop" key={city}>
+                    <div className="route-stop__node">{index + 1}</div>
+                    <b>{city}</b>
+                    <div className="route-stop__controls">
+                      <button
+                        type="button"
+                        onMouseDown={event => event.preventDefault()}
+                        onClick={() => moveCity(city, -1)}
+                        disabled={index === 0}
+                        aria-label={`Move ${city} earlier`}
+                      >
+                        <ArrowUp size={14} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={event => event.preventDefault()}
+                        onClick={() => moveCity(city, 1)}
+                        disabled={index === locations.length - 1}
+                        aria-label={`Move ${city} later`}
+                      >
+                        <ArrowDown size={14} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                      </button>
+                    </div>
+                    {index < locations.length - 1 && <i className="route-stop__line" />}
+                  </div>
+                ))}
+              </div>
+              <RoutePreviewMap locations={locations} />
+              <p className="transport-disclaimer">
+                Times and prices change by season, operator, and weather. Confirm schedules and the final fare before booking.
+              </p>
+              {transportLegs
+                .filter(leg => leg.options.length)
+                .map(leg => {
+                  const legKey = `${leg.from}-${leg.to}`
+                  const selectedIdx =
+                    selectedTransport[legKey] ?? selectedTransport[`${leg.to}-${leg.from}`] ?? 0
+                  return (
+                    <TransportGroup
+                      key={legKey}
+                      legKey={legKey}
+                      title={`${leg.from} to ${leg.to}`}
+                      options={leg.options}
+                      selectedIndex={selectedIdx}
+                      onSelect={index => updateTransportSelection(leg.from, leg.to, index)}
+                    />
+                  )
+                })}
+              {locations.map(city => (
+                <TransportGroup key={city} title={`Around ${city}`} options={LOCAL_TRANSPORT[city] || []} local />
+              ))}
+            </section>
+
             <section className="prep-checklist" aria-labelledby="prep-title">
               <div className="prep-checklist__heading">
                 <div>
@@ -379,219 +546,6 @@ export default function GeneratePlanModal({
               })}
             </section>
 
-            <section className="transport-section" aria-labelledby="transport-title">
-              <div className="transport-section__heading">
-                <div>
-                  <p className="prep-kicker">Choose your shape</p>
-                  <h3 id="transport-title">Your route</h3>
-                </div>
-                <span>{formatMoney(selectedTransportCost, currency)} est. transport</span>
-              </div>
-              <p className="transport-disclaimer">
-                Your route follows the order of cities in your saved stops. Move a city up or down, then choose how you want to travel between each leg.
-              </p>
-              <div className="route-rail" aria-label="Selected city route">
-                {locations.map((city, index) => (
-                  <div className="route-stop" key={city}>
-                    <div className="route-stop__node">{index + 1}</div>
-                    <b>{city}</b>
-                    <div className="route-stop__controls">
-                      <button
-                        type="button"
-                        onMouseDown={event => event.preventDefault()}
-                        onClick={() => moveCity(city, -1)}
-                        disabled={index === 0}
-                        aria-label={`Move ${city} earlier`}
-                      >
-                        <ArrowUp size={14} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-                      </button>
-                      <button
-                        type="button"
-                        onMouseDown={event => event.preventDefault()}
-                        onClick={() => moveCity(city, 1)}
-                        disabled={index === locations.length - 1}
-                        aria-label={`Move ${city} later`}
-                      >
-                        <ArrowDown size={14} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-                      </button>
-                    </div>
-                    {index < locations.length - 1 && <i className="route-stop__line" />}
-                  </div>
-                ))}
-              </div>
-              <RoutePreviewMap locations={locations} />
-              <p className="transport-disclaimer">
-                Times and prices change by season, operator, and weather. Confirm schedules and the final fare before booking.
-              </p>
-              {transportLegs
-                .filter(leg => leg.options.length)
-                .map(leg => {
-                  const legKey = `${leg.from}-${leg.to}`
-                  const selectedIdx =
-                    selectedTransport[legKey] ?? selectedTransport[`${leg.to}-${leg.from}`] ?? 0
-                  return (
-                    <TransportGroup
-                      key={legKey}
-                      legKey={legKey}
-                      title={`${leg.from} to ${leg.to}`}
-                      options={leg.options}
-                      selectedIndex={selectedIdx}
-                      onSelect={index => updateTransportSelection(leg.from, leg.to, index)}
-                    />
-                  )
-                })}
-              {locations.map(city => (
-                <TransportGroup key={city} title={`Around ${city}`} options={LOCAL_TRANSPORT[city] || []} local />
-              ))}
-            </section>
-
-            <div className="mt-6 space-y-4">
-              {buildDays(orderedItems, tripDays).map((day, index) => (
-                <section
-                  key={index}
-                  className="rounded-[18px] border border-[#DCE4DA] bg-white p-4 sm:p-5 shadow-sm"
-                  aria-labelledby={`day-${index + 1}`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 id={`day-${index + 1}`} className="font-display text-lg font-bold text-[#17302A]">
-                        Day {index + 1}
-                      </h3>
-                      {day.city && (
-                        <span className="rounded-full bg-[#E7EDD4] px-2.5 py-0.5 text-xs font-semibold text-[#1F4D3A]">
-                          {day.city}
-                        </span>
-                      )}
-                    </div>
-                    {day.places.length > 0 && (
-                      <p className="flex items-center gap-1.5 text-xs font-semibold text-[#4F6358]">
-                        <Clock3 aria-hidden="true" size={15} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-                        {day.hours}h · {formatMoney(day.cost, currency)}
-                      </p>
-                    )}
-                  </div>
-                  {day.travelNote && (
-                    <p className="mt-2 rounded-lg bg-[#FFF3DC] px-3 py-1.5 text-xs font-medium text-[#8C531B]">
-                      Transfer: {day.travelNote}
-                    </p>
-                  )}
-                  {day.places.length === 0 ? (
-                    <p className="mt-4 text-xs text-[#4F6358]">
-                      Rest day. {day.restReason || 'Leave room for weather, laundry, or a place you discover on the way.'}
-                    </p>
-                  ) : (
-                    <ul className="mt-4 divide-y divide-[#DCE4DA]">
-                      {day.places.map((place) => {
-                        const inputId = `check-${place.id}`
-                        const reason = placeReasons[place.id]
-                        return (
-                          <li key={place.id} className="py-3 first:pt-0 last:pb-0">
-                            <div className="flex flex-wrap items-start justify-between gap-3">
-                              <label htmlFor={inputId} className="flex min-h-[44px] flex-1 cursor-pointer items-start gap-3">
-                                <input
-                                  id={inputId}
-                                  type="checkbox"
-                                  checked={checkedPlaceIds.has(place.id)}
-                                  onChange={() => togglePlaceItem(place.id)}
-                                  className="mt-1 h-5 w-5 rounded border-[#DCE4DA] accent-[#1F4D3A] focus:ring-2 focus:ring-[#F2A33A]"
-                                />
-                                <span>
-                                  <span className="flex flex-wrap items-center gap-2">
-                                    <span
-                                      className={`font-display font-semibold text-sm text-[#17302A] ${
-                                        checkedPlaceIds.has(place.id) ? 'line-through text-[#4F6358]' : ''
-                                      }`}
-                                    >
-                                      {place.name}
-                                    </span>
-                                    {reason && (
-                                      <span className="place-reason-badge">
-                                        {reason}
-                                      </span>
-                                    )}
-                                  </span>
-                                  <span className="mt-0.5 block text-xs text-[#4F6358]">
-                                    {place.city} · {formatMoney(place.cost, currency)} · {place.time}h
-                                  </span>
-                                  <span className="mt-0.5 block text-xs italic text-[#4F6358]">
-                                    Tip: {place.tip}
-                                  </span>
-                                </span>
-                              </label>
-                              {(onSwapPlace || onRemovePlace || onReorder) && (
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    className="plan-stop-action"
-                                    onClick={() => handleSwap(place)}
-                                    aria-label={`Swap ${place.name}`}
-                                    title="Swap for another place in this city"
-                                  >
-                                    <RefreshCw size={13} aria-hidden="true" /> Swap
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="plan-stop-action plan-stop-action--danger"
-                                    onClick={() => handleRemove(place.id)}
-                                    aria-label={`Remove ${place.name}`}
-                                    title="Remove stop"
-                                  >
-                                    <Trash2 size={13} aria-hidden="true" />
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
-                  {day.city && (
-                    <div className="mt-3 pt-2 border-t border-dashed border-[#DCE4DA]">
-                      {addingForCity === `${index}-${day.city}` ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            aria-label={`Add a stop in ${day.city}`}
-                            className="admin-select max-w-xs"
-                            defaultValue=""
-                            onChange={e => {
-                              const picked = allPlaces.find(p => p.id === e.target.value)
-                              if (picked) handleAdd(picked)
-                            }}
-                          >
-                            <option value="" disabled>
-                              Choose a place in {day.city}…
-                            </option>
-                            {allPlaces
-                              .filter(p => p.city === day.city && !orderedItems.some(item => item.id === p.id))
-                              .map(p => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name} ({formatMoney(p.cost, currency)} · {p.time}h)
-                                </option>
-                              ))}
-                          </select>
-                          <button
-                            type="button"
-                            className="plan-stop-action"
-                            onClick={() => setAddingForCity(null)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="plan-stop-action"
-                          onClick={() => setAddingForCity(`${index}-${day.city}`)}
-                        >
-                          <Plus size={13} aria-hidden="true" /> Add stop in {day.city}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </section>
-              ))}
-            </div>
             <div className="plan-modal-footer">
               <p className="flex items-center gap-2 text-xs font-medium text-[#1F4D3A]">
                 <CheckCircle2 aria-hidden="true" size={18} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
@@ -621,6 +575,8 @@ export default function GeneratePlanModal({
                         checkedPrepIds: [...checkedPrepIds],
                         checkedPlaceIds: [...checkedPlaceIds],
                         name: tripName,
+                        startDate: activeStartDate || null,
+                        dayAssignments,
                       })
                     }
                   >
@@ -633,6 +589,17 @@ export default function GeneratePlanModal({
           </>
         )}
       </section>
+  )
+
+  if (asPage) return <div className="plan-page">{panel}</div>
+
+  return (
+    <div
+      ref={overlayRef}
+      className="itinerary-modal-overlay fixed inset-0 z-[1200] overflow-y-auto bg-[#17302A]/50 p-3 sm:p-6"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      {panel}
     </div>
   )
 }

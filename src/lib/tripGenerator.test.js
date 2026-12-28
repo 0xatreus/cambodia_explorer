@@ -144,4 +144,20 @@ describe('tripGenerator', () => {
     expect(templeSolo.items.map(i => i.id)).not.toEqual(coastCouple.items.map(i => i.id))
     expect(coastCouple.items.map(i => i.id)).not.toEqual(highlandFamily.items.map(i => i.id))
   })
+
+  it('keeps singleCityOnly in the returned preferences so "Adjust preferences" can restore it', () => {
+    const result = generateTripFromPreferences({ days: 4, singleCityOnly: true, startCity: 'Siem Reap', interests: ['Sights'] })
+    expect(result.ok).toBe(true)
+    expect(result.preferences.singleCityOnly).toBe(true)
+  })
+
+  it('prefers fresh places over excluded ones without changing the cities', () => {
+    const base = { days: 3, tier: 'value', interests: ['Sights'], pace: 'relaxed', companions: 'solo', startCity: 'Siem Reap' }
+    const first = generateTripFromPreferences(base)
+    const shuffled = generateTripFromPreferences({ ...base, excludeIds: first.items.map(item => item.id) })
+    expect(shuffled.ok).toBe(true)
+    expect(shuffled.cities).toEqual(first.cities)
+    const firstIds = new Set(first.items.map(item => item.id))
+    expect(shuffled.items.some(item => !firstIds.has(item.id))).toBe(true)
+  })
 })

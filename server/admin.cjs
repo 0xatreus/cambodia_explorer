@@ -18,6 +18,10 @@ function recordAudit(adminUser, action, targetType, targetId, details = {}) {
   `).run(adminUser.id, adminUser.username, action, targetType, String(targetId), JSON.stringify(details))
 }
 
+function escapeLike(value) {
+  return String(value || '').replace(/[\\%_]/g, '\\$&')
+}
+
 function parsePagination(queryPage, total) {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const requested = Number.parseInt(queryPage, 10)
@@ -144,6 +148,16 @@ function createAdminRouter({ requireAdmin }) {
       LIMIT 8
     `).all()
 
+    const funnelOrder = ['explore_filter', 'place_added', 'plan_reviewed', 'trip_saved', 'trip_shared']
+    const funnelRows = db.prepare(`
+      SELECT event, COUNT(*) AS count
+      FROM funnel_events
+      WHERE created_at >= datetime('now', '-30 days')
+      GROUP BY event
+    `).all()
+    const funnelMap = Object.fromEntries(funnelRows.map(row => [row.event, Number(row.count)]))
+    const funnelLast30Days = funnelOrder.map(event => ({ event, count: funnelMap[event] || 0 }))
+
     return response.json({
       counts: {
         users: totalUsers,
@@ -157,6 +171,7 @@ function createAdminRouter({ requireAdmin }) {
       signupsByDay,
       mostSavedPlaces,
       mostSuggestedProvinces,
+      funnelLast30Days,
     })
   })
 
@@ -171,8 +186,8 @@ function createAdminRouter({ requireAdmin }) {
       params.push(status)
     }
     if (q) {
-      clauses.push('(s.name LIKE ? OR s.province LIKE ? OR s.category LIKE ? OR u.username LIKE ?)')
-      const pattern = `%${q}%`
+      clauses.push("(s.name LIKE ? ESCAPE '\\' OR s.province LIKE ? ESCAPE '\\' OR s.category LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')")
+      const pattern = `%${escapeLike(q)}%`
       params.push(pattern, pattern, pattern, pattern)
     }
     const whereSql = clauses.join(' AND ')
@@ -276,8 +291,8 @@ function createAdminRouter({ requireAdmin }) {
 
   router.get('/users', (request, response) => {
     const q = typeof request.query.q === 'string' ? request.query.q.trim() : ''
-    const whereSql = q ? 'WHERE u.username LIKE ? OR u.email LIKE ?' : ''
-    const params = q ? [`%${q}%`, `%${q}%`] : []
+    const whereSql = q ? "WHERE u.username LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\'" : ''
+    const params = q ? [`%${escapeLike(q)}%`, `%${escapeLike(q)}%`] : []
     const total = db.prepare(`SELECT COUNT(*) AS count FROM users u ${whereSql}`).get(...params).count
     const pageMeta = parsePagination(request.query.page, total)
     const rows = db.prepare(`${userSelectSql} ${whereSql} ORDER BY u.id DESC LIMIT ? OFFSET ?`).all(...params, pageMeta.pageSize, pageMeta.offset)
@@ -330,8 +345,8 @@ function createAdminRouter({ requireAdmin }) {
   // 4. Trips (read-only)
   router.get('/trips', (request, response) => {
     const q = typeof request.query.q === 'string' ? request.query.q.trim() : ''
-    const whereSql = q ? 'WHERE t.name LIKE ? OR u.username LIKE ? OR u.email LIKE ?' : ''
-    const params = q ? [`%${q}%`, `%${q}%`, `%${q}%`] : []
+    const whereSql = q ? "WHERE t.name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\'" : ''
+    const params = q ? [`%${escapeLike(q)}%`, `%${escapeLike(q)}%`, `%${escapeLike(q)}%`] : []
     const total = db.prepare(`SELECT COUNT(*) AS count FROM trips t JOIN users u ON u.id = t.user_id ${whereSql}`).get(...params).count
     const pageMeta = parsePagination(request.query.page, total)
     const rows = db.prepare(`

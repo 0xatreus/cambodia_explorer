@@ -49,6 +49,11 @@ function addColumnIfMissing(table, column, definition) {
 addColumnIfMissing('users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0')
 addColumnIfMissing('users', 'role', "TEXT NOT NULL DEFAULT 'user'")
 addColumnIfMissing('users', 'disabled_at', 'TEXT')
+addColumnIfMissing('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0')
+addColumnIfMissing('users', 'email_verify_token_hash', 'TEXT')
+addColumnIfMissing('users', 'email_verify_expires_at', 'TEXT')
+addColumnIfMissing('users', 'reset_token_hash', 'TEXT')
+addColumnIfMissing('users', 'reset_expires_at', 'TEXT')
 
 addColumnIfMissing('trips', 'selected_transport', "TEXT NOT NULL DEFAULT '{}'")
 addColumnIfMissing('trips', 'checked_prep_ids', "TEXT NOT NULL DEFAULT '[]'")
@@ -58,6 +63,8 @@ addColumnIfMissing('trips', 'party_size', 'INTEGER NOT NULL DEFAULT 1')
 addColumnIfMissing('trips', 'place_reasons', "TEXT NOT NULL DEFAULT '{}'")
 addColumnIfMissing('trips', 'share_token', 'TEXT')
 addColumnIfMissing('trips', 'share_enabled', 'INTEGER NOT NULL DEFAULT 0')
+addColumnIfMissing('trips', 'start_date', 'TEXT')
+addColumnIfMissing('trips', 'day_assignments', "TEXT NOT NULL DEFAULT '{}'")
 
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS trips_share_token_idx ON trips(share_token) WHERE share_token IS NOT NULL')
 
@@ -157,6 +164,12 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS suggestions_status_idx ON suggestions(status);
   CREATE INDEX IF NOT EXISTS admin_audit_log_created_idx ON admin_audit_log(created_at DESC, id DESC);
   CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications(user_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS funnel_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS funnel_events_event_idx ON funnel_events(event, created_at);
 `)
 
 // Migrations for places table columns (supports existing DB files that had an older places schema)
