@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
-  Clock3,
   Copy,
   Download,
   Edit3,
@@ -14,11 +13,14 @@ import {
 } from 'lucide-react'
 import { GENERAL_CHECKLIST, LOCATION_CHECKLISTS } from '../data/checklists'
 import { getTransportOptions, LOCAL_TRANSPORT } from '../data/transport'
-import { formatMoney } from '../data/money'
+import { formatMoney, PRICE_FRESHNESS_NOTE } from '../data/money'
+import { formatDayDate } from '../data/travelInfo'
 import { calculateTripTotal } from '../lib/tripBudget'
-import { buildDays, formatTripAsText } from '../lib/tripPlanFormat'
+import { formatTripAsText } from '../lib/tripPlanFormat'
 import { api } from '../lib/api'
+import { trackEvent } from '../lib/analytics'
 import { ChecklistItem, RoutePreviewMap, TransportGroup } from './GeneratePlanModal'
+import DayPlanSection from './DayPlanSection'
 
 export default function TripPage({
   tripId,
@@ -29,10 +31,14 @@ export default function TripPage({
   onBackToExplore,
   onOpenAccount,
   onNotify,
+  localTrip,
+  localItems,
+  onUpdateLocalTrip,
 }) {
   const isReadOnlyShare = Boolean(sharedToken)
-  const [trip, setTrip] = useState(null)
-  const [status, setStatus] = useState('loading')
+  const isLocal = !sharedToken && tripId === 'local'
+  const [remoteTrip, setTrip] = useState(null)
+  const [remoteStatus, setStatus] = useState('loading')
   const [errorMessage, setErrorMessage] = useState('')
   const [isRenaming, setIsRenaming] = useState(false)
   const [nameInput, setNameInput] = useState('')
@@ -41,6 +47,8 @@ export default function TripPage({
   const [expandedGroupIds, setExpandedGroupIds] = useState(() => new Set(['general']))
 
   useEffect(() => {
+    // The guest trip is the live draft held by App, so there is nothing to fetch.
+    if (isLocal) return undefined
     let cancelled = false
     setStatus('loading')
     setErrorMessage('')
@@ -59,17 +67,6 @@ export default function TripPage({
           setErrorMessage(error.message || 'Shared trip not found.')
           setStatus('error')
         })
-    } else if (tripId === 'local') {
-      try {
-        const raw = JSON.parse(window.localStorage.getItem('ce-saved-local-trip') || 'null')
-        if (!raw) throw new Error('No saved guest trip found on this device.')
-        setTrip(raw)
-        setNameInput(raw.name || 'My Cambodia trip')
-        setStatus('ready')
-      } catch (error) {
-        setErrorMessage(error.message || 'Could not load saved trip.')
-        setStatus('error')
-      }
     } else {
       api
         .getTrip(tripId)
@@ -89,14 +86,22 @@ export default function TripPage({
     return () => {
       cancelled = true
     }
-  }, [tripId, sharedToken])
+  }, [tripId, sharedToken, isLocal])
 
-  const items = useMemo(() => (trip ? resolvePlaces(trip.placeIds || []) : []), [trip, resolvePlaces])
+  const trip = isLocal ? localTrip : remoteTrip
+  const status = isLocal ? (localTrip?.placeIds?.length ? 'ready' : 'error') : remoteStatus
+
+  const items = useMemo(
+    () => (isLocal ? localItems || [] : remoteTrip ? resolvePlaces(remoteTrip.placeIds || []) : []),
+    [isLocal, localItems, remoteTrip, resolvePlaces]
+  )
   const locations = useMemo(() => [...new Set(items.map(place => place.city))], [items])
   const selectedTransport = useMemo(() => trip?.selectedTransport || {}, [trip])
   const checkedPrepSet = useMemo(() => new Set(trip?.checkedPrepIds || []), [trip])
   const checkedPlaceSet = useMemo(() => new Set(trip?.checkedPlaceIds || []), [trip])
   const placeReasons = useMemo(() => trip?.placeReasons || {}, [trip])
+  const dayAssignments = useMemo(() => trip?.dayAssignments || {}, [trip])
+  const startDate = trip?.startDate || ''
   const currency = trip?.currency || 'USD'
   const partySize = trip?.partySize || 1
   const days = trip?.days || 5
@@ -150,12 +155,12 @@ export default function TripPage({
 
   const persistUpdate = async patch => {
     if (isReadOnlyShare || !trip) return
-    const optimistic = { ...trip, ...patch }
-    setTrip(optimistic)
-    if (tripId === 'local') {
-      window.localStorage.setItem('ce-saved-local-trip', JSON.stringify(optimistic))
+    if (isLocal) {
+      onUpdateLocalTrip?.(patch)
       return
     }
+    const optimistic = { ...trip, ...patch }
+    setTrip(optimistic)
     try {
       const result = await api.updateTrip(trip.id, optimistic)
       setTrip(result.trip)
@@ -199,8 +204,7 @@ export default function TripPage({
 
   const handleDelete = async () => {
     if (!trip) return
-    if (tripId === 'local') {
-      window.localStorage.removeItem('ce-saved-local-trip')
+    if (isLocal) {
       onDeletedTrip?.(null)
       return
     }
@@ -213,11 +217,12 @@ export default function TripPage({
   }
 
   const handleToggleShare = async () => {
-    if (!trip || tripId === 'local') return
+    if (!trip || isLocal) return
     setShareBusy(true)
     try {
       const result = await api.setTripShare(trip.id, !trip.shareEnabled)
       setTrip(result.trip)
+      if (result.trip.shareEnabled) trackEvent('trip_shared')
       onNotify?.(result.trip.shareEnabled ? 'Read-only share link enabled.' : 'Share link turned off.')
     } catch (error) {
       onNotify?.(error.message)
@@ -246,6 +251,8 @@ export default function TripPage({
       tier,
       currency,
       partySize,
+      startDate: startDate || null,
+      dayAssignments,
       selectedTransport,
       checkedPrepIds: checkedPrepSet,
       checkedPlaceIds: checkedPlaceSet,
@@ -275,7 +282,7 @@ export default function TripPage({
         <div className="admin-denied">
           <p className="eyebrow">Trip unavailable</p>
           <h1>Could not open this trip</h1>
-          <p>{errorMessage || 'This trip may have been deleted or its share link was turned off.'}</p>
+          <p>{isLocal ? 'There is no trip on this device yet. Add a few places or let us plan one for you.' : errorMessage || 'This trip may have been deleted or its share link was turned off.'}</p>
           <button type="button" className="suggest-primary" onClick={onBackToExplore}>
             <ArrowLeft size={16} aria-hidden="true" /> Back to explore
           </button>
@@ -336,7 +343,9 @@ export default function TripPage({
               </div>
             )}
             <p className="trip-page__meta">
-              {days} {days === 1 ? 'day' : 'days'} · {items.length} {items.length === 1 ? 'stop' : 'stops'} · {locations.join(' → ') || 'No cities'} · {partySize} {partySize === 1 ? 'traveller' : 'travellers'} ({tier} tier)
+              {days} {days === 1 ? 'day' : 'days'}
+              {startDate && formatDayDate(startDate) ? ` starting ${formatDayDate(startDate)}` : ''}
+              {' '}· {items.length} {items.length === 1 ? 'stop' : 'stops'} · {locations.join(' → ') || 'No cities'} · {partySize} {partySize === 1 ? 'traveller' : 'travellers'} ({tier} tier)
             </p>
           </div>
 
@@ -356,7 +365,7 @@ export default function TripPage({
             <button type="button" className="suggest-secondary" onClick={handleDownloadText}>
               <Download size={15} aria-hidden="true" /> Download as text
             </button>
-            {!isReadOnlyShare && tripId !== 'local' && (
+            {!isReadOnlyShare && !isLocal && (
               <button
                 type="button"
                 className="suggest-secondary"
@@ -374,15 +383,6 @@ export default function TripPage({
                 )}
               </button>
             )}
-            {!isReadOnlyShare && tripId === 'local' && onOpenAccount && (
-              <button
-                type="button"
-                className="suggest-secondary"
-                onClick={onOpenAccount}
-              >
-                <Link2 size={15} aria-hidden="true" /> Sign in to sync &amp; share
-              </button>
-            )}
             {!isReadOnlyShare && (
               <button
                 type="button"
@@ -394,6 +394,18 @@ export default function TripPage({
             )}
           </div>
         </header>
+
+        {isLocal && !isReadOnlyShare && onOpenAccount && (
+          <div className="trip-page__share-bar trip-page__sync-bar" role="region" aria-label="Keep this trip">
+            <div>
+              <b>This trip only lives on this device</b>
+              <span>Sign in to back it up, open it anywhere and get a read-only share link.</span>
+            </div>
+            <button type="button" className="suggest-primary" onClick={onOpenAccount}>
+              <Link2 size={14} aria-hidden="true" /> Sign in to keep it
+            </button>
+          </div>
+        )}
 
         {!isReadOnlyShare && shareUrl && (
           <div className="trip-page__share-bar" role="region" aria-label="Share link settings">
@@ -427,9 +439,35 @@ export default function TripPage({
           <div className="admin-stat-card trip-page__budget-total">
             <span>Estimated total</span>
             <strong>{formatMoney(budget.groupTotal, currency)}</strong>
-            <small>{formatMoney(budget.total, currency)} per person</small>
+            <small>{formatMoney(budget.total, currency)} per person · {PRICE_FRESHNESS_NOTE}</small>
           </div>
         </section>
+
+        <DayPlanSection
+          items={items}
+          tripDays={days}
+          currency={currency}
+          tier={tier}
+          tripName={trip.name}
+          startDate={startDate}
+          onChangeStartDate={isReadOnlyShare ? undefined : nextDate => persistUpdate({ startDate: nextDate || null })}
+          dayAssignments={dayAssignments}
+          onMovePlaceToDay={isReadOnlyShare ? undefined : (placeId, targetDay, currentDayPlans) => {
+            const next = { ...dayAssignments }
+            if (Object.keys(next).length === 0) {
+              currentDayPlans.forEach((d, idx) => d.places.forEach(p => { next[p.id] = idx + 1 }))
+            }
+            next[placeId] = targetDay
+            persistUpdate({ dayAssignments: next })
+          }}
+          onResetDayAssignments={isReadOnlyShare ? undefined : () => persistUpdate({ dayAssignments: {} })}
+          checkedPlaceIds={checkedPlaceSet}
+          onTogglePlace={handleTogglePlace}
+          placeReasons={placeReasons}
+          readOnly={isReadOnlyShare}
+          idPrefix="trip"
+          onNotify={onNotify}
+        />
 
         <section className="transport-section" aria-labelledby="trip-route-title">
           <div className="transport-section__heading">
@@ -441,7 +479,7 @@ export default function TripPage({
           </div>
           <RoutePreviewMap locations={locations} />
           <p className="transport-disclaimer">
-            Times and prices change by season, operator, and weather. Confirm schedules and the final fare before booking.
+            {PRICE_FRESHNESS_NOTE}. Times and prices change by season, operator, and weather. Confirm schedules and the final fare before booking.
           </p>
           {transportLegs
             .filter(leg => leg.options.length)
@@ -536,84 +574,6 @@ export default function TripPage({
             )
           })}
         </section>
-
-        <div className="mt-6 space-y-4">
-          {buildDays(items, days).map((day, index) => (
-            <section
-              key={index}
-              className="rounded-[18px] border border-[#DCE4DA] bg-white p-4 sm:p-5 shadow-sm"
-              aria-labelledby={`trip-day-${index + 1}`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 id={`trip-day-${index + 1}`} className="font-display text-lg font-bold text-[#17302A]">
-                    Day {index + 1}
-                  </h3>
-                  {day.city && (
-                    <span className="rounded-full bg-[#E7EDD4] px-2.5 py-0.5 text-xs font-semibold text-[#1F4D3A]">
-                      {day.city}
-                    </span>
-                  )}
-                </div>
-                {day.places.length > 0 && (
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-[#4F6358]">
-                    <Clock3 aria-hidden="true" size={15} />
-                    {day.hours}h · {formatMoney(day.cost, currency)}
-                  </p>
-                )}
-              </div>
-              {day.travelNote && (
-                <p className="mt-2 rounded-lg bg-[#FFF3DC] px-3 py-1.5 text-xs font-medium text-[#8C531B]">
-                  Transfer: {day.travelNote}
-                </p>
-              )}
-              {day.places.length === 0 ? (
-                <p className="mt-4 text-xs text-[#4F6358]">
-                  Rest day. {day.restReason || 'Leave room for weather, laundry, or a place you discover on the way.'}
-                </p>
-              ) : (
-                <ul className="mt-4 divide-y divide-[#DCE4DA]">
-                  {day.places.map(place => {
-                    const inputId = `trip-check-${place.id}`
-                    const reason = placeReasons[place.id]
-                    return (
-                      <li key={place.id} className="py-3 first:pt-0 last:pb-0">
-                        <label htmlFor={inputId} className="flex min-h-[44px] cursor-pointer items-start gap-3">
-                          <input
-                            id={inputId}
-                            type="checkbox"
-                            disabled={isReadOnlyShare}
-                            checked={checkedPlaceSet.has(place.id)}
-                            onChange={() => handleTogglePlace(place.id)}
-                            className="mt-1 h-5 w-5 rounded border-[#DCE4DA] accent-[#1F4D3A] focus:ring-2 focus:ring-[#F2A33A]"
-                          />
-                          <span>
-                            <span className="flex flex-wrap items-center gap-2">
-                              <span
-                                className={`font-display font-semibold text-sm text-[#17302A] ${
-                                  checkedPlaceSet.has(place.id) ? 'line-through text-[#4F6358]' : ''
-                                }`}
-                              >
-                                {place.name}
-                              </span>
-                              {reason && <span className="place-reason-badge">{reason}</span>}
-                            </span>
-                            <span className="mt-0.5 block text-xs text-[#4F6358]">
-                              {place.city} · {formatMoney(place.cost, currency)} · {place.time}h
-                            </span>
-                            <span className="mt-0.5 block text-xs italic text-[#4F6358]">
-                              Tip: {place.tip}
-                            </span>
-                          </span>
-                        </label>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </section>
-          ))}
-        </div>
       </div>
 
       {confirmDeleteOpen && (

@@ -92,6 +92,14 @@ function findDuplicates(value, excludeId = 0) {
 const uploadCounts = new Map()
 function underUploadQuota(userId) {
   const cutoff = Date.now() - 24 * 60 * 60 * 1000
+  // Prune stale user buckets periodically so the in-memory quota map cannot grow unbounded.
+  if (uploadCounts.size > 500) {
+    for (const [id, times] of uploadCounts.entries()) {
+      const kept = times.filter(time => time > cutoff)
+      if (kept.length) uploadCounts.set(id, kept)
+      else uploadCounts.delete(id)
+    }
+  }
   const recent = (uploadCounts.get(userId) || []).filter(time => time > cutoff)
   if (recent.length >= 15) return false
   uploadCounts.set(userId, [...recent, Date.now()])

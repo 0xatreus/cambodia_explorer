@@ -393,7 +393,7 @@ export default function PlacesSlideshow({
               <span>
                 Photo: {currentSlide.credit.author} ({currentSlide.credit.license})
               </span>
-              {currentSlide.credit.sourceUrl && (
+              {currentSlide.credit.sourceUrl && /^https?:\/\//i.test(currentSlide.credit.sourceUrl) && (
                 <a
                   href={currentSlide.credit.sourceUrl}
                   target="_blank"

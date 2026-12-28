@@ -1,6 +1,13 @@
-import { LogIn, Save, Trash2, UserPlus, X } from 'lucide-react'
+import { CheckCircle2, KeyRound, LogIn, MailCheck, Save, Trash2, UserPlus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
+
+const AUTH_REASON_COPY = {
+  like: 'Sign in to like community picks and keep track of your favourites.',
+  share: 'Sign in to save this trip and create a clean read-only share link.',
+  sync: 'Sign in to back up this trip across devices and turn on sharing.',
+  suggest: 'Sign in to submit a place and get moderation updates in your inbox.',
+}
 
 export default function AccountPanel({
   open,
@@ -12,6 +19,8 @@ export default function AccountPanel({
   tier,
   currency = 'USD',
   partySize = 1,
+  startDate = '',
+  dayAssignments = {},
   selectedTransport = {},
   checkedPrepIds = [],
   checkedPlaceIds = [],
@@ -22,44 +31,96 @@ export default function AccountPanel({
   activeTripId,
   onActiveTripIdChange,
   onOpenAdmin,
+  guestDraft = null,
+  onOpenDraft,
+  onClearDraft,
+  authReason = null,
+  initialMode = null,
+  resetToken = '',
+  onClearResetToken,
 }) {
   const [mode, setMode] = useState('login')
   const [form, setForm] = useState({ username: '', email: '', password: '' })
   const [tripName, setTripName] = useState('My Cambodia trip')
   const [trips, setTrips] = useState([])
-  const [localSavedTrip, setLocalSavedTrip] = useState(null)
   const [message, setMessage] = useState('')
+  const [devLink, setDevLink] = useState(null)
   const [isBusy, setIsBusy] = useState(false)
 
   useEffect(() => {
     if (!open) return
-    try {
-      const raw = JSON.parse(window.localStorage.getItem('ce-saved-local-trip') || 'null')
-      setLocalSavedTrip(raw && Array.isArray(raw.placeIds) && raw.placeIds.length ? raw : null)
-    } catch {
-      setLocalSavedTrip(null)
-    }
+    if (resetToken) setMode('reset')
+    else if (initialMode) setMode(initialMode)
     if (!user) return
     setMessage('')
     api.listTrips().then(result => setTrips(result.trips)).catch(error => setMessage(error.message))
-  }, [open, user])
+  }, [open, user, resetToken, initialMode])
 
   if (!open) return null
 
   const updateForm = event => setForm(current => ({ ...current, [event.target.name]: event.target.value }))
+
   const submitAuth = async event => {
     event.preventDefault()
     setIsBusy(true)
     setMessage('')
+    setDevLink(null)
     try {
-      const result = mode === 'login' ? await api.login({ email: form.email, password: form.password }) : await api.register(form)
+      if (mode === 'forgot') {
+        const result = await api.forgotPassword(form.email)
+        setMessage(result.message)
+        if (result.devResetToken) {
+          setDevLink({
+            label: 'Dev reset link (email delivery not configured)',
+            href: `/?reset_token=${encodeURIComponent(result.devResetToken)}`,
+          })
+        }
+        return
+      }
+      if (mode === 'reset') {
+        const result = await api.resetPassword({ token: resetToken, password: form.password })
+        onAuthChange(result.user)
+        onClearResetToken?.()
+        setForm({ username: '', email: '', password: '' })
+        setMessage('Password updated. You are signed in.')
+        return
+      }
+      const result = mode === 'login'
+        ? await api.login({ email: form.email, password: form.password })
+        : await api.register(form)
       onAuthChange(result.user)
       setForm({ username: '', email: '', password: '' })
+      if (result.devVerificationToken) {
+        setDevLink({
+          label: 'Dev verify email link',
+          href: `/?verify_token=${encodeURIComponent(result.devVerificationToken)}`,
+        })
+      }
       if (onPendingAuthSuccess) {
         await onPendingAuthSuccess(result.user)
         return
       }
       if (items.length) setMessage('Your current guest trip is still here. Save it below when you are ready.')
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setIsBusy(false)
+    }
+  }
+
+  const handleResendVerify = async () => {
+    setIsBusy(true)
+    setMessage('')
+    setDevLink(null)
+    try {
+      const result = await api.resendVerification()
+      setMessage(result.message)
+      if (result.devVerificationToken) {
+        setDevLink({
+          label: 'Dev verify email link',
+          href: `/?verify_token=${encodeURIComponent(result.devVerificationToken)}`,
+        })
+      }
     } catch (error) {
       setMessage(error.message)
     } finally {
@@ -82,6 +143,8 @@ export default function AccountPanel({
         tier,
         currency,
         partySize,
+        startDate: startDate || null,
+        dayAssignments,
         placeIds: items.map(place => place.id),
         selectedTransport,
         checkedPrepIds: Array.isArray(checkedPrepIds) ? checkedPrepIds : [...checkedPrepIds],
@@ -151,30 +214,30 @@ export default function AccountPanel({
 
         {!user ? (
           <>
-            <div className="account-tabs" role="tablist" aria-label="Account actions">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'login'}
-                onClick={() => {
-                  setMode('login')
-                  setMessage('')
-                }}
-              >
-                <LogIn size={15} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> Sign in
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'register'}
-                onClick={() => {
-                  setMode('register')
-                  setMessage('')
-                }}
-              >
-                <UserPlus size={15} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> Create account
-              </button>
-            </div>
+            {authReason && AUTH_REASON_COPY[authReason] && (
+              <p className="account-reason-banner" role="note">{AUTH_REASON_COPY[authReason]}</p>
+            )}
+            {mode !== 'reset' && (
+              <div className="account-tabs" role="tablist" aria-label="Account actions">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'login' || mode === 'forgot'}
+                  onClick={() => { setMode('login'); setMessage(''); setDevLink(null) }}
+                >
+                  <LogIn size={15} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> Sign in
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'register'}
+                  onClick={() => { setMode('register'); setMessage(''); setDevLink(null) }}
+                >
+                  <UserPlus size={15} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> Create account
+                </button>
+              </div>
+            )}
+
             <form className="account-form" onSubmit={submitAuth}>
               {mode === 'register' && (
                 <label>
@@ -190,41 +253,72 @@ export default function AccountPanel({
                   />
                 </label>
               )}
-              <label>
-                Email
-                <input
-                  name="email"
-                  type="email"
-                  value={form.email}
-                  onChange={updateForm}
-                  autoComplete="email"
-                  required
-                />
-              </label>
-              <label>
-                Password
-                <input
-                  name="password"
-                  type="password"
-                  value={form.password}
-                  onChange={updateForm}
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  minLength="8"
-                  required
-                />
-              </label>
+              {mode !== 'reset' && (
+                <label>
+                  Email
+                  <input
+                    name="email"
+                    type="email"
+                    value={form.email}
+                    onChange={updateForm}
+                    autoComplete="email"
+                    required
+                  />
+                </label>
+              )}
+              {mode !== 'forgot' && (
+                <label>
+                  {mode === 'reset' ? 'New password' : 'Password'}
+                  <input
+                    name="password"
+                    type="password"
+                    value={form.password}
+                    onChange={updateForm}
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    minLength="8"
+                    required
+                  />
+                </label>
+              )}
               <button className="account-primary" type="submit" disabled={isBusy}>
-                {mode === 'login' ? 'Sign in' : 'Create account'}
+                {mode === 'login' && 'Sign in'}
+                {mode === 'register' && 'Create account'}
+                {mode === 'forgot' && 'Send reset link'}
+                {mode === 'reset' && 'Set new password'}
               </button>
+              {mode === 'login' && (
+                <button
+                  type="button"
+                  className="account-text-link"
+                  onClick={() => { setMode('forgot'); setMessage(''); setDevLink(null) }}
+                >
+                  <KeyRound size={13} aria-hidden="true" /> Forgot password?
+                </button>
+              )}
+              {mode === 'forgot' && (
+                <button
+                  type="button"
+                  className="account-text-link"
+                  onClick={() => { setMode('login'); setMessage(''); setDevLink(null) }}
+                >
+                  Back to sign in
+                </button>
+              )}
               {message && <p className="account-message" role="status">{message}</p>}
+              {devLink && (
+                <a className="account-dev-link" href={devLink.href}>
+                  {devLink.label}
+                </a>
+              )}
               <p className="account-note">
-                Your password is encrypted with bcrypt. Saved trips stay tied to this device until you sign in.
+                Your password is encrypted with bcrypt. Your trip stays on this device until you sign in.
               </p>
             </form>
-            {localSavedTrip && (
+
+            {guestDraft && (
               <section className="saved-trips" aria-labelledby="saved-trips-guest-heading">
                 <div className="saved-trips__heading">
-                  <h3 id="saved-trips-guest-heading">Saved trips (this device)</h3>
+                  <h3 id="saved-trips-guest-heading">Your trip on this device</h3>
                   <span>1</span>
                 </div>
                 <ul>
@@ -233,27 +327,20 @@ export default function AccountPanel({
                       type="button"
                       className="saved-trip-card"
                       onClick={() => {
-                        if (onOpenTripPage) {
-                          onOpenTripPage('local')
-                        } else if (onLoadTrip) {
-                          onLoadTrip(localSavedTrip)
-                        }
+                        onOpenDraft?.()
                         onClose()
                       }}
                     >
-                      <b>{localSavedTrip.name || 'My Cambodia trip'}</b>
+                      <b>{guestDraft.name || 'My Cambodia trip'}</b>
                       <small>
-                        {localSavedTrip.days || 5} days · {localSavedTrip.placeIds.length} stops · {localSavedTrip.tier || 'value'} tier
+                        {guestDraft.days} days · {guestDraft.count} {guestDraft.count === 1 ? 'stop' : 'stops'} · {guestDraft.tier} tier
                       </small>
                     </button>
                     <button
                       type="button"
                       className="saved-trip-delete"
-                      onClick={() => {
-                        window.localStorage.removeItem('ce-saved-local-trip')
-                        setLocalSavedTrip(null)
-                      }}
-                      aria-label={`Delete ${localSavedTrip.name || 'My Cambodia trip'}`}
+                      onClick={() => onClearDraft?.()}
+                      aria-label={`Clear ${guestDraft.name || 'My Cambodia trip'}`}
                     >
                       <Trash2 size={16} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
                     </button>
@@ -274,6 +361,20 @@ export default function AccountPanel({
               </div>
               <button type="button" onClick={signOut}>Sign out</button>
             </div>
+
+            {user.emailVerified ? (
+              <p className="account-verify-row is-verified">
+                <CheckCircle2 size={14} aria-hidden="true" /> Email verified
+              </p>
+            ) : (
+              <div className="account-verify-row">
+                <span><MailCheck size={14} aria-hidden="true" /> Email not yet verified</span>
+                <button type="button" className="account-text-link" disabled={isBusy} onClick={handleResendVerify}>
+                  Verify now
+                </button>
+              </div>
+            )}
+
             {(user.role === 'admin' || user.isAdmin) && onOpenAdmin && (
               <button
                 type="button"
@@ -303,6 +404,11 @@ export default function AccountPanel({
             </form>
 
             {message && <p className="account-message" role="status">{message}</p>}
+            {devLink && (
+              <a className="account-dev-link" href={devLink.href}>
+                {devLink.label}
+              </a>
+            )}
 
             <section className="saved-trips" aria-labelledby="saved-trips-heading">
               <div className="saved-trips__heading">

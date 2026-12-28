@@ -188,4 +188,48 @@ describe('GeneratePlanModal transport selector', () => {
     expect(onSaveAndView).toHaveBeenCalledTimes(1)
     expect(onSaveAndView.mock.calls[0][0].name).toBe('Temple & Coast Run')
   })
+
+  it('renders as a normal page (no dialog, Back button, Shuffle) when asPage is set', () => {
+    const onClose = vi.fn()
+    const onRegenerate = vi.fn()
+    render(
+      <GeneratePlanModal
+        asPage
+        open
+        items={sampleItems}
+        tripDays={5}
+        currency="USD"
+        onRegenerate={onRegenerate}
+        onClose={onClose}
+        onReorder={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.querySelector('.itinerary-modal-overlay')).toBeNull()
+    expect(document.body.style.overflow).not.toBe('hidden')
+
+    fireEvent.click(screen.getByRole('button', { name: /Shuffle stops/i }))
+    expect(onRegenerate).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: /Back to explore/i }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers next steps instead of "close this window" when the page has no stops', () => {
+    const onReopenWizard = vi.fn()
+    render(<GeneratePlanModal asPage open items={[]} tripDays={5} currency="USD" onReopenWizard={onReopenWizard} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: /Plan my trip for me/i }))
+    expect(onReopenWizard).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: /Browse places/i })).toBeInTheDocument()
+  })
+
+  it('shows the day-by-day plan before Before you go, with Maps, Driver, and Move-to-day controls', () => {
+    render(<GeneratePlanModal asPage open items={sampleItems} tripDays={5} currency="USD" onClose={vi.fn()} onReorder={vi.fn()} />)
+    const dayHeading = screen.getByRole('heading', { name: 'Day-by-day plan' })
+    const prepHeading = screen.getByRole('heading', { name: 'Before you go' })
+    expect(dayHeading.compareDocumentPosition(prepHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Open Angkor Wat at sunrise in Google Maps/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Show Angkor Wat at sunrise to driver/i })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /Move Angkor Wat at sunrise to day/i })).toBeInTheDocument()
+  })
 })

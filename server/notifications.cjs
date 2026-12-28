@@ -22,11 +22,18 @@ function sendEmailNotification({ to, username, subject, text, suggestionId, deci
       fs.appendFileSync(outboxPath, `${JSON.stringify(entry)}\n`, 'utf8')
     }
     if (process.env.CE_EMAIL_WEBHOOK_URL) {
-      fetch(process.env.CE_EMAIL_WEBHOOK_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(entry),
-      }).catch(() => {})
+      let webhookAllowed = false
+      try {
+        const parsed = new URL(process.env.CE_EMAIL_WEBHOOK_URL)
+        webhookAllowed = parsed.protocol === 'https:' || (parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname))
+      } catch { webhookAllowed = false }
+      if (webhookAllowed) {
+        fetch(process.env.CE_EMAIL_WEBHOOK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(entry),
+        }).catch(() => {})
+      }
     } else if (process.env.NODE_ENV !== 'test') {
       console.log(`[Email notification -> ${to}] ${subject}`)
     }
